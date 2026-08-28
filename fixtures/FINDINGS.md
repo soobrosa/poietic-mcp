@@ -61,6 +61,16 @@ Raw captures live in `fixtures/raw/` (captured by `capture.sh` and `capture2.sh`
 - `run` options worth exposing: `--start-time`, `--steps`, `--time-delta`,
   `--solver` (default euler), `-V/--variable` (repeatable, names or IDs),
   `-p/--parameter` (`name=value` overrides), `--plane`.
+- **`edit auto-parameters` does not wire graphical functions.** It connects
+  parameter edges between regular nodes (verified: stock -> flow rate), but
+  leaves GraphicalFunction inputs (`resource -> yield`) and edges out of
+  graphical functions (`yield -> price`, `price -> profit`) unconnected, and
+  those models then fail validation with
+  `Missing required parameter connection` / `Unknown variable ...`. Discovered
+  by building the Capital model from prose only (`src/test/from-description.mjs`);
+  the recovery loop is: validate, connect the missing edges explicitly,
+  re-validate. Upstream's original Capital model has these edges wired
+  manually.
 - Every edit transaction derives a new plane; undo/redo is a plane stack
   (`system_lists` `undo`/`redo` in the design file).
 - `info` prints plane/snapshot counts to stdout — do not parse; use `export`.
