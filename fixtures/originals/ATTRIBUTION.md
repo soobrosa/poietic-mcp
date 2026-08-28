@@ -21,10 +21,19 @@ Intellectual origin
 
 - Title (DesignInfo object): "Economic capital with its reinforcing growth
   loop constrained by a renewable resource"
-- Book: Donella Meadows, _Thinking in Systems: A Primer_; upstream README and
-  the model's own BibliographicalReference cite "Figure 42-45" (the capital /
-  renewable-resource example of chapter 4, the system whose reinforcing
-  growth loop runs against a regenerating resource stock).
+- Book: Donella Meadows, _Thinking in Systems: A Primer_ (Chelsea Green, 2008);
+  upstream README and the model's own BibliographicalReference cite
+  "Figure 42-45". These are Figures 42-45 of Chapter Two, "A Brief Visit to
+  the Systems Zoo", in the section "A Renewable Stock Constrained by a
+  Renewable Stock — a Fishing Economy" (book pages ~66-72). Figure 42 is the
+  causal diagram this model implements 1:1 (stocks capital/resource; flows
+  investment, harvest, regeneration, depreciation; auxiliaries profit and
+  growth goal; graphical functions price, yield per unit capital, and
+  regeneration rate); Figures 43-45 show the three possible behaviors the
+  text derives from it: equilibrium, overshoot-and-oscillation, and
+  overshoot-and-collapse. A freely posted excerpt of the chapter is at
+  <https://www.gc.soton.ac.uk/files/2015/01/Thinking-in-Systems35-72.pdf>;
+  the official resource is <https://donellameadows.org/>.
 - License: Creative Commons Attribution-ShareAlike 4.0 International
   (declared in the DesignInfo object; matches the upstream repo LICENSE).
 
