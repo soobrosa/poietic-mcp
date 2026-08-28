@@ -19,12 +19,70 @@ git clone https://github.com/OpenPoiesis/poietic-tool
 cd poietic-tool && ./install     # installs to ~/.swiftpm/bin/poietic
 
 # 2. Build this server
-npm install && npm run build
+git clone https://github.com/soobrosa/poietic-mcp
+cd poietic-mcp && npm install && npm run build
 ```
 
 ## Configure
 
-Add to your MCP client config (e.g. `.mcp.json`, Claude Desktop, Factory):
+The server works with any MCP client. The command to register is always:
+
+```
+node <absolute-path-to>/poietic-mcp/dist/index.js
+```
+
+with optional environment variables (see below). Environment:
+
+- `POIETIC_MCP_WORKSPACE` - allowlist root. Design paths and export outputs
+  must live inside it. Defaults to the server's working directory. Set it to
+  a dedicated designs folder (e.g. `~/Documents/poietic-designs`) for a
+  tight fence, or your home directory to work with designs anywhere.
+- `POIETIC_BIN` - path to the `poietic` binary. Defaults to
+  `~/.swiftpm/bin/poietic`.
+- `POIETIC_DESIGN` - optional default design path, used when no current design
+  is set.
+
+### Claude Code
+
+```bash
+claude mcp add --scope user poietic \
+  --env POIETIC_MCP_WORKSPACE=$HOME \
+  --env POIETIC_BIN=$HOME/.swiftpm/bin/poietic \
+  -- /opt/homebrew/bin/node /absolute/path/to/poietic-mcp/dist/index.js
+```
+
+Verify with `claude mcp list` (should show `poietic: ... - ✔ Connected`) or
+`/mcp` inside a session. `--scope user` makes it available in all projects;
+use `--scope project` to register it only for one repository (writes to that
+repo's `.mcp.json`).
+
+### Claude Desktop
+
+Add the server to `~/Library/Application Support/Claude/claude_desktop_config.json`
+(create the `mcpServers` key if absent), then **fully quit and reopen** the
+app (Cmd+Q; MCP servers only start at launch):
+
+```json
+{
+  "mcpServers": {
+    "poietic": {
+      "command": "/opt/homebrew/bin/node",
+      "args": ["/absolute/path/to/poietic-mcp/dist/index.js"],
+      "env": {
+        "POIETIC_MCP_WORKSPACE": "/Users/you",
+        "POIETIC_BIN": "/Users/you/.swiftpm/bin/poietic"
+      }
+    }
+  }
+}
+```
+
+The poietic tools appear under the tools icon in a chat.
+
+### Factory Droid / other clients
+
+Register the same command in the client's MCP settings (e.g. `.mcp.json` in
+the workspace for Droid, project config for other clients):
 
 ```json
 {
@@ -33,7 +91,7 @@ Add to your MCP client config (e.g. `.mcp.json`, Claude Desktop, Factory):
       "command": "node",
       "args": ["/absolute/path/to/poietic-mcp/dist/index.js"],
       "env": {
-        "POIETIC_MCP_WORKSPACE": "/absolute/path/to/your/designs-folder",
+        "POIETIC_MCP_WORKSPACE": "/Users/you/Documents/poietic-designs",
         "POIETIC_BIN": "/Users/you/.swiftpm/bin/poietic"
       }
     }
@@ -41,12 +99,58 @@ Add to your MCP client config (e.g. `.mcp.json`, Claude Desktop, Factory):
 }
 ```
 
-- `POIETIC_MCP_WORKSPACE` - allowlist root. Design paths and export outputs
-  must live inside it. Defaults to the server's working directory.
-- `POIETIC_BIN` - path to the `poietic` binary. Defaults to
-  `~/.swiftpm/bin/poietic`.
-- `POIETIC_DESIGN` - optional default design path, used when no current design
-  is set.
+### Verifying the setup
+
+From a terminal, drive the server directly like an MCP client would:
+
+```bash
+node src/test/smoke.mjs   # registers, builds a tiny model, simulates
+```
+
+## Using it
+
+You do not invoke tools by name; you talk, and the agent picks the
+`poietic_*` tools as the conversation turns to building models.
+
+**A typical build request:**
+
+> Create a new Poietic design called fishing.poietic in
+> ~/Documents/poietic-designs and model the fishing economy from Thinking
+> in Systems: a fleet (capital) that grows 5% per year, fish that regenerate
+> as a function of fish density, harvest yield falling as fish get scarce,
+> price rising as fish get scarce. Validate and simulate 200 years.
+
+**A typical inspect-and-modify request:**
+
+> Open Capital.poietic in ~/Downloads/_Converted/ThinkingInSystems, show me
+> the structure, then double the initial resource and re-run the simulation.
+
+**Working alongside Poietic Playground:** open the same design file in the
+playground to see and edit the agent's work by hand. After saving in the
+playground, the agent's next write is refused with a fingerprint conflict;
+tell it to re-read the design (`poietic_get_design`) and continue. See
+[PLAYGROUND.md](PLAYGROUND.md) for the handoff protocol.
+
+**The guided recipe:** ask the agent to use the `build_stock_and_flow_model`
+prompt for a description of a system. It encodes node roles (Stock vs
+FlowRate vs Auxiliary), Flow vs Parameter edge semantics, formula syntax, and
+the validate-then-run ordering - including two lessons learned the hard way:
+
+- `poietic_auto_parameters` does **not** wire Parameter edges into or out of
+  GraphicalFunction nodes. After auto-parameters, validate; for each issue,
+  connect the missing edge explicitly and re-validate.
+- A stated growth-rate goal is usually a **net** rate. An investment goal of
+  g% of the stock with d% depreciation yields net growth of (g - d)%; setting
+  g = d freezes the stock. Gross goal = depreciation + desired growth.
+
+**Tips:**
+
+- Mention the design's folder so the agent stays inside the workspace fence.
+- Ask for `poietic_validate` before simulating; the agent will usually do it
+  unprompted, but a broken model fails in `poietic_run` with the same issues.
+- Ask for results as summaries, not raw dumps - `poietic_run` already returns
+  a per-variable summary with capped sample rows, and can write the full CSV
+  to a file if you give it an `outputPath`.
 
 ## Tools
 
@@ -100,11 +204,32 @@ edge semantics, formula syntax, and the validate-then-run ordering.
 npm run build        # tsc
 npm test             # parser fixtures + integration (needs the poietic binary)
 node src/test/smoke.mjs   # drives the built server over stdio
+node src/test/from-description.mjs   # builds a model from prose only
 ```
 
 `fixtures/raw/` holds recorded stdout/stderr from the real CLI (see
 `fixtures/FINDINGS.md` for observed behavior and deviations from the docs);
-`fixtures/capture.sh` reproduces them.
+`fixtures/capture.sh` reproduces them. `src/test/capital.test.mjs` rebuilds
+the Thinking in Systems Capital model through the MCP tools and asserts the
+rebuilt simulation reproduces the committed original variable by variable.
+
+### Troubleshooting
+
+- **`poietic binary not found`** - build and install
+  [poietic-tool](https://github.com/OpenPoiesis/poietic-tool), or point
+  `POIETIC_BIN` at the binary.
+- **`Path is outside the allowed workspace`** - the design path is not under
+  `POIETIC_MCP_WORKSPACE`; move the file, or update the server's env in the
+  client config (restart the client afterwards).
+- **`The design changed outside this session`** - the file was saved
+  externally (playground, another agent). Re-read it with
+  `poietic_get_design`, then retry the write.
+- **Validation issues about graphical functions** - run
+  `poietic_auto_parameters`, then connect the missing GraphicalFunction edges
+  explicitly (see the from-prose lessons under "Using it").
+- **Claude Desktop shows no poietic tools** - the app loads MCP servers only
+  at launch; quit fully (Cmd+Q) and reopen. Logs:
+  `~/Library/Logs/Claude/mcp*.log`.
 
 ## Known limitations
 
