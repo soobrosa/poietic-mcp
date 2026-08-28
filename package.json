@@ -1,0 +1,29 @@
+{
+  "name": "poietic-mcp",
+  "version": "0.1.0",
+  "description": "MCP connector for Poietic Stock and Flow designs, driven by the poietic CLI",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "poietic-mcp": "dist/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "node --test --test-reporter=spec dist/test/*.test.js src/test/*.test.mjs",
+    "test:unit": "node --test --test-reporter=spec dist/test/parsers.test.js",
+    "test:integration": "node --test --test-reporter=spec dist/test/integration.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "async-mutex": "^0.5.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

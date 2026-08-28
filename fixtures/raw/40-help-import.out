@@ -1,0 +1,23 @@
+OVERVIEW: Import a plane into the design
+
+USAGE: poietic import [--design <design>] [--plane <plane>] [--replace <replace>] [--append-history] [--no-append-history] [--identity <identity>] <file-name>
+
+ARGUMENTS:
+  <file-name>             Path to a poietic design to import from
+
+OPTIONS:
+  -d, --design <design>   Path to a design file. If not provided, then
+                          POIETIC_DESIGN environment variable or
+                          'design.poietic' is used
+  --plane <plane>         Plane ID or name to base edits on. If not provided,
+                          current is used
+  --replace <replace>     Plane name to replace
+  --append-history/--no-append-history
+                          If true, then the plane will be added to history (if
+                          not named) (default: --append-history)
+  --identity <identity>   Object identity mode (default: require)
+        require           - 
+        auto              - require
+        new               - require
+  -h, --help              Show help information.
+

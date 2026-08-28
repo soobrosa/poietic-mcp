@@ -1,0 +1,15 @@
+OVERVIEW: Show information about the metamodel and object types
+
+USAGE: poietic metamodel [--output-format <output-format>] [<object-type>]
+
+ARGUMENTS:
+  <object-type>           Object type to show
+
+OPTIONS:
+  -f, --output-format <output-format>
+                          Output format (default: text)
+        text              - 
+        markdown          - text
+        html              - text
+  -h, --help              Show help information.
+

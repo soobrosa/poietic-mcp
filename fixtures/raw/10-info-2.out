@@ -1,0 +1,15 @@
+Design         : file://$HOME/Documents/github/poietic-mcp/fixtures/work/design.poietic
+
+Total snapshots: 6
+
+Total planes   : 7
+History planes : 7
+Undoable planes: 6
+Redoable planes: 0
+Named planes   : 0
+
+Plane          : 17
+All snapshots  : 6
+Nodes          : [10, 7, 4]
+Edges          : [13, 16, 19]
+Unstructured   : 0

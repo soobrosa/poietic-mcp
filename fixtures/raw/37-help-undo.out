@@ -1,0 +1,10 @@
+OVERVIEW: Undo last change
+
+USAGE: poietic edit undo [--design <design>]
+
+OPTIONS:
+  -d, --design <design>   Path to a design file. If not provided, then
+                          POIETIC_DESIGN environment variable or
+                          'design.poietic' is used
+  -h, --help              Show help information.
+

@@ -1,0 +1,17 @@
+OVERVIEW: Export current plane or a collection of objects
+
+USAGE: poietic export [--design <design>] [--plane <plane>] [--output <output>] [<references> ...]
+
+ARGUMENTS:
+  <references>            List of references of objects to be exported.
+                          Default: all objects in a plane.
+
+OPTIONS:
+  -d, --design <design>   Path to a design file. If not provided, then
+                          POIETIC_DESIGN environment variable or
+                          'design.poietic' is used
+  --plane <plane>         Plane to be exported. Default: current plane.
+  -o, --output <output>   Output path. Default or '-' is standard output.
+                          (default: -)
+  -h, --help              Show help information.
+

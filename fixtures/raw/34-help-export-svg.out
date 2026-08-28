@@ -1,0 +1,19 @@
+OVERVIEW: Export design as a SVG diagram
+
+USAGE: poietic export-svg [--design <design>] [--output <output>] [--pictogram-scale <pictogram-scale>] [--pictogram-line-width <pictogram-line-width>] [--zoom <zoom>] [--plane <plane>] [--pictograms <pictograms>]
+
+OPTIONS:
+  -d, --design <design>   Path to a design file. If not provided, then
+                          POIETIC_DESIGN environment variable or
+                          'design.poietic' is used
+  -o, --output <output>   Output file path (default: diagram.svg)
+  --pictogram-scale <pictogram-scale>
+                          Scale of pictograms (default: 0.5)
+  --pictogram-line-width <pictogram-line-width>
+                          Scale of pictograms (default: 1.0)
+  --zoom <zoom>           Zoom level in % (default: 100.0)
+  --plane <plane>         Plane name or ID. Default: current plane
+  --pictograms <pictograms>
+                          File with pictogram collection
+  -h, --help              Show help information.
+

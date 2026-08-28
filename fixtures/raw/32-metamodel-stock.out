@@ -1,0 +1,18 @@
+# Stock
+
+**Name:**`Stock`
+
+**Traits:**`Name`, `Color`, `Formula`, `Stock`, `Reservoir`, `ComputedValue`, `NumericValue`, `DiagramBlock`
+
+|Attribute                 |Label                   |Type  |Required|Description                                                                                        |
+|:-------------------------|:-----------------------|:-----|:-------|:--------------------------------------------------------------------------------------------------|
+|`name`                    |Name                    |string|yes     |Object name                                                                                        |
+|`color`                   |Color                   |string|        |Colour name                                                                                        |
+|`formula`                 |Formula                 |string|yes     |Arithmetic formula or a constant value represented by the node                                     |
+|`allows_negative`         |Allows Negative         |bool  |yes     |Flag whether the stock can contain a negative value                                                |
+|`display_value_min`       |Display Value Min       |double|        |Typically expected minimum value                                                                   |
+|`display_value_max`       |Display Value Max       |double|        |Typically expected maxim value                                                                     |
+|`display_value_baseline`  |Display Value Baseline  |double|        |Typically expected middle value for differentiating positive and negative relative to the mid-value|
+|`display_value_auto_scale`|Display Value Auto Scale|bool  |        |Scale the min/max display value bounds based on the data                                           |
+|`position`                |Position                |point |yes     |                                                                                                   |
+|`z_index`                 |Z Index                 |int   |yes     |                                                                                                   |

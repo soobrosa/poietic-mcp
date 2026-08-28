@@ -1,0 +1,5 @@
+Error: Missing expected argument '<value>'
+Help:  <value>  New attribute value
+Usage: poietic edit set [--design <design>] [--plane <plane>] [--replace <replace>] [--append-history] [--no-append-history] <reference> <attribute-name> <value>
+  See 'poietic edit set --help' for more information.
+exit=64

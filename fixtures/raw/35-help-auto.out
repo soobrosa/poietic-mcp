@@ -1,0 +1,18 @@
+OVERVIEW: Automatically connect parameter nodes: connect required, disconnect
+unused
+
+USAGE: poietic edit auto-parameters [--design <design>] [--plane <plane>] [--replace <replace>] [--append-history] [--no-append-history] [--verbose]
+
+OPTIONS:
+  -d, --design <design>   Path to a design file. If not provided, then
+                          POIETIC_DESIGN environment variable or
+                          'design.poietic' is used
+  --plane <plane>         Plane ID or name to base edits on. If not provided,
+                          current is used
+  --replace <replace>     Plane name to replace
+  --append-history/--no-append-history
+                          If true, then the plane will be added to history (if
+                          not named) (default: --append-history)
+  -v, --verbose           Print created and removed edges
+  -h, --help              Show help information.
+

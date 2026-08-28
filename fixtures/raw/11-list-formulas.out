@@ -1,0 +1,3 @@
+account = 100
+interest = account * rate
+rate = 0.02
