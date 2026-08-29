@@ -4,6 +4,20 @@ All facts below are observed against `poietic` built from `OpenPoiesis/poietic-t
 at HEAD as of 2026-08-28 (Swift 6.3.3, arm64-apple-macosx26.0).
 Raw captures live in `fixtures/raw/` (captured by `capture.sh` and `capture2.sh`).
 
+> **v0.8 update (2026-08-29, HEAD 9286deb).** Several findings below were fixed
+> upstream in v0.8; the raw captures reflect the older build:
+> - `edit connect` now prints the correct ID: `Created edge 29 in plane 2`
+>   (a4492c6). The export-based workaround is only needed for pre-v0.8 builds.
+> - The stderr-pipe crash is fixed (2c25fab); the server keeps file redirection.
+> - `run` without `-V` now outputs time plus object variables only; internal
+>   variables (`flow_adjusted_*`, bookkeeping) need `--all-variables` (e8f1951).
+> - `edit set-multiple <ref> 'a=v' 'b=v'` applies several attributes in one
+>   transaction (3eb0b8f); the server prefers it and falls back to `edit set`.
+> - `edit auto-parameters` warns on stderr about missing unnamed parameter
+>   connections (f588e20).
+> - New `builtins` command lists operators, functions and variables (5daaacc);
+>   `--version` exists (5658a86).
+
 ## Confirms the plan
 
 - Stream separation holds: all data on stdout, all chatter (`infoPrint`,

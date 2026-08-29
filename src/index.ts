@@ -34,7 +34,12 @@ async function main(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);
   // stdio transport: never log to stdout.
-  process.stderr.write(`poietic-mcp running (poietic binary: ${runner.bin}, workspace: ${runner.workspace})\n`);
+  const version = await runner.getVersion();
+  process.stderr.write(
+    `poietic-mcp running (poietic binary: ${runner.bin}` +
+      (version ? `, version: ${version}` : ", version: unknown (needs poietic-tool v0.8+)") +
+      `, workspace: ${runner.workspace})\n`,
+  );
 }
 
 main().catch((err) => {

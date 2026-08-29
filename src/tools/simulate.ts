@@ -19,8 +19,11 @@ export function registerSimulateTools(server: McpServer, runner: PoieticRunner):
       title: "Run Poietic simulation",
       description:
         "Run the Stock and Flow simulation and return a per-variable summary (initial, final, min, max) " +
-        "plus capped sample rows of the CSV output. Use 'variables' to observe specific nodes (names or IDs) " +
-        "and 'parameters' to override numeric parameter values for the run. " +
+        "plus capped sample rows of the CSV output. Use 'variables' to observe specific nodes (names or IDs); " +
+        "with no 'variables', output contains time plus all object variables (poietic-tool v0.8+; use " +
+        "'allVariables' to also include internal/built-in variables). Use 'parameters' to override node " +
+        "values for the run: stocks get a new initial value, other nodes are affected only at t=0 and then " +
+        "recomputed from their formulas. " +
         "Pass 'outputPath' to also save the full CSV (inside the workspace). " +
         "Validate the design first: a model with formula errors fails here.",
       inputSchema: {
@@ -29,14 +32,15 @@ export function registerSimulateTools(server: McpServer, runner: PoieticRunner):
         startTime: z.number().optional().describe("Initial time (overrides design default)."),
         solver: z.string().optional().describe("Solver type (default: euler)."),
         variables: z.array(z.string()).optional().describe("Variables to observe in the output (object IDs or names)."),
-        parameters: z.record(z.number()).optional().describe("Overrides for numeric parameter nodes, e.g. {\"rate\": 0.05}."),
+        allVariables: z.boolean().optional().describe("Include internal and built-in variables when no 'variables' is given (poietic-tool v0.8+; ignored by older builds, which always include them)."),
+        parameters: z.record(z.number()).optional().describe("Overrides for node values, e.g. {\"rate\": 0.05}. Stocks get a new initial value; other nodes are affected only at t=0 and then recomputed from their formulas."),
         plane: z.string().optional().describe("Plane name or ID to run (default: current plane)."),
         outputPath: z.string().optional().describe("Write the full CSV here (inside the workspace)."),
         sampleRows: z.number().int().positive().max(1000).optional().describe("Max sample rows returned (default 100)."),
         design: z.string().optional().describe("Path to the design file."),
       },
     },
-    async ({ steps, timeDelta, startTime, solver, variables, parameters, plane, outputPath, sampleRows: sampleRowsLimit, design }) => {
+    async ({ steps, timeDelta, startTime, solver, variables, allVariables, parameters, plane, outputPath, sampleRows: sampleRowsLimit, design }) => {
       try {
         const resolvedDesign = design ?? runner.getCurrentDesign();
         if (!resolvedDesign) {
@@ -49,6 +53,7 @@ export function registerSimulateTools(server: McpServer, runner: PoieticRunner):
         if (solver !== undefined) args.push("--solver", solver);
         if (plane !== undefined) args.push("--plane", plane);
         for (const v of variables ?? []) args.push("-V", v);
+        if (allVariables) args.push("--all-variables");
         for (const [k, v] of Object.entries(parameters ?? {})) args.push("-p", `${k}=${v}`);
 
         const result = await runner.run(args, { design: resolvedDesign });

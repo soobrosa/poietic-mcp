@@ -57,6 +57,12 @@ export class PoieticRunner {
   private mutexes = new Map<string, Mutex>();
   /** Cache for metamodel markdown, keyed by type name (or "" for all). */
   private metamodelCache = new Map<string, string>();
+  /** Cache for the `builtins` cheat-sheet (static per CLI build). */
+  builtinsCache: string | null = null;
+  /** Cached CLI version, or null until probed / if the probe failed. */
+  private cliVersion: string | null = null;
+  /** In-flight version probe, so concurrent callers share one spawn. */
+  private versionProbe: Promise<string | null> | null = null;
 
   constructor(options?: { bin?: string; workspace?: string }) {
     this.bin = options?.bin
@@ -151,6 +157,26 @@ export class PoieticRunner {
     this.metamodelCache.clear();
   }
 
+  /**
+   * Probe the CLI's version once (`poietic --version`, v0.8+). Returns the
+   * version string, or null on any failure (old CLI, missing binary) -
+   * callers must treat it as best-effort diagnostics.
+   */
+  async getVersion(): Promise<string | null> {
+    if (this.cliVersion !== null) return this.cliVersion;
+    this.versionProbe ??= (async () => {
+      try {
+        const result = await this.run(["--version"]);
+        const version = parseVersionOutput(result.stdout) ?? parseVersionOutput(result.stderr);
+        this.cliVersion = version;
+        return version;
+      } catch {
+        return null;
+      }
+    })();
+    return this.versionProbe;
+  }
+
   metamodel(type: string | undefined): string | undefined {
     return this.metamodelCache.get(type ?? "");
   }
@@ -163,10 +189,11 @@ export class PoieticRunner {
 
   /**
    * Run the binary with stdout/stderr redirected to temp files rather than
-   * pipes. The CLI's print helpers synchronize a Foundation FileHandle on
-   * stderr, which crashes (`NSFileHandleOperationException: Invalid
-   * argument`) when stderr is a pipe, as `execFile` would set it up. File
-   * redirection matches how a human runs the tool in a shell.
+   * pipes. poietic-tool builds up to v0.7 synchronized a Foundation
+   * FileHandle on stderr, which crashes (`NSFileHandleOperationException:
+   * Invalid argument`) when stderr is a pipe, as `execFile` would set it up
+   * (fixed upstream in v0.8, 2c25fab). File redirection matches how a human
+   * runs the tool in a shell and keeps working with either build.
    */
   private async exec(argv: string[], cwd?: string): Promise<RunResult> {
     const outPath = path.join(osTmpdir(), `poietic-mcp-${process.pid}-${Date.now()}.out`);
@@ -238,6 +265,15 @@ export class PoieticRunner {
       return ABSENT;
     }
   }
+}
+
+/**
+ * Extract the version from `poietic --version` output (v0.8+ prints e.g.
+ * `0.8` on stdout; usage errors land on stderr).
+ */
+export function parseVersionOutput(output: string): string | null {
+  const m = /^\s*(\d[\w.-]*)\s*$/m.exec(output);
+  return m ? m[1] : null;
 }
 
 /**

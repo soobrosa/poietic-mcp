@@ -3,10 +3,10 @@
  *
  * Observed (Phase 0):
  * - `edit add`:  `Created node 4 in plane 2`
- * - `edit connect`: `Created edge PoieticCore.TransientObject` (broken
- *   ObjectID description; the numeric ID is NOT recoverable here - use
- *   export-based matching instead). A numeric form is matched in case a
- *   future build fixes it.
+ * - `edit connect`: poietic-tool builds up to v0.7 printed a broken ObjectID
+ *   description (`Created edge PoieticCore.TransientObject`); the numeric ID
+ *   was recovered from an export instead. v0.8+ (a4492c6) prints the correct
+ *   ID: `Created edge 29 in plane 2`. Both forms are matched.
  * - `edit auto-parameters -v`:
  *     `Connected parameter account (4) to interest (10), edge: 29`
  *     `Disconnected parameter account (4) from rate (7), edge: 33`
@@ -18,7 +18,9 @@ export interface CreatedNode {
 }
 
 const CREATED_NODE = /^Created node (\d+) in plane (\d+)\s*$/m;
-const CREATED_EDGE = /^Created edge (\d+)\s*$/m;
+// v0.8+: `Created edge 29 in plane 2`; older builds: `Created edge 29` (rare -
+// most old builds printed the broken `PoieticCore.TransientObject` form).
+const CREATED_EDGE = /^Created edge (\d+)(?: in plane (\d+))?\s*$/m;
 
 const AUTO_CONNECTED =
   /^Connected parameter\s+(.+?)\s+\((\d+)\)\s+to\s+(.+?)\s+\((\d+)\),\s+edge:\s+(\d+)\s*$/gm;
@@ -40,9 +42,10 @@ export function parseCreatedNode(stderr: string): CreatedNode | null {
   return { objectId: Number(m[1]), planeId: Number(m[2]) };
 }
 
-export function parseCreatedEdge(stderr: string): number | null {
+export function parseCreatedEdge(stderr: string): { edgeId: number; planeId: number | null } | null {
   const m = CREATED_EDGE.exec(stderr);
-  return m ? Number(m[1]) : null;
+  if (!m) return null;
+  return { edgeId: Number(m[1]), planeId: m[2] !== undefined ? Number(m[2]) : null };
 }
 
 export function parseAutoParameters(stderr: string): AutoParameterEdge[] {

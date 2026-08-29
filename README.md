@@ -166,7 +166,7 @@ optional `design` override.
 | `poietic_new_design({path, import?})` | Create an empty design; becomes current. |
 | `poietic_add_node({type, attributes})` | Create a node; returns `{objectId, planeId}`. |
 | `poietic_connect({type, origin, target})` | Create a Flow/Parameter edge; returns `{edgeId}`. |
-| `poietic_set_attributes({ref, attributes})` | Set attributes; one undo entry per attribute. |
+| `poietic_set_attributes({ref, attributes})` | Set attributes; one undo entry (single transaction on poietic-tool v0.8+). |
 | `poietic_remove({ref})` | Remove a node or edge (cascades edges). |
 | `poietic_auto_parameters()` | Wire required parameter edges, drop unused ones. |
 | `poietic_undo()` / `poietic_redo()` | One tool call = one transaction. |
@@ -176,7 +176,8 @@ optional `design` override.
 | `poietic_write_dot({outputPath?})` | Graphviz DOT (stdout if no path). |
 | `poietic_export_plane` / `poietic_import_plane` | Plane exchange between design files. |
 
-Resources: `poietic://metamodel`, `poietic://design/current`,
+Resources: `poietic://metamodel`, `poietic://builtins` (formula operators,
+functions and variables; poietic-tool v0.8+), `poietic://design/current`,
 `poietic://design/current/diagram.svg`.
 
 Prompt: `build_stock_and_flow_model` - encodes node roles, Flow vs Parameter
@@ -237,8 +238,10 @@ rebuilt simulation reproduces the committed original variable by variable.
   no reload-on-change.
 - **Concurrent editing is detected, not merged.** The fingerprint guard
   refuses the write; re-read and re-apply.
-- **Multi-step agent edits are not atomic.** N calls produce N undo entries;
-  one `undo` reverses one.
+- **Multi-step agent edits are not atomic.** Each tool call is one
+  transaction; one `undo` reverses one call. (`poietic_set_attributes` with
+  several attributes is a single transaction on poietic-tool v0.8+; older
+  builds create one entry per attribute.)
 - **`poietic_connect` cannot set edge attributes** (upstream TODO); use
   `poietic_set_attributes` with the returned edge ID.
 - **Duplicate object names resolve arbitrarily upstream**, so name-based

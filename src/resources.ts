@@ -31,6 +31,27 @@ export function registerResources(server: McpServer, runner: PoieticRunner): voi
   );
 
   server.registerResource(
+    "poietic-builtins",
+    "poietic://builtins",
+    {
+      title: "Poietic built-ins",
+      description:
+        "Formula operators, built-in functions and built-in variables accepted by the CLI " +
+        "(poietic builtins; needs poietic-tool v0.8+). Cached per server run.",
+      mimeType: "text/plain",
+    },
+    async (_uri) => {
+      const cached = runner.builtinsCache;
+      if (cached) {
+        return { contents: [{ uri: "poietic://builtins", mimeType: "text/plain", text: cached }] };
+      }
+      const text = await runner.runForStdout(["builtins"]);
+      runner.builtinsCache = text;
+      return { contents: [{ uri: "poietic://builtins", mimeType: "text/plain", text }] };
+    },
+  );
+
+  server.registerResource(
     "poietic-current-design",
     "poietic://design/current",
     {

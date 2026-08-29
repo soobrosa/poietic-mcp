@@ -11,6 +11,7 @@ import { parseDesign, findEdge, resolveNode } from "../parse/design.js";
 import { parseIssues } from "../parse/issues.js";
 import { parseCreatedNode, parseCreatedEdge, parseAutoParameters } from "../parse/created.js";
 import { parseRunCsv, sampleRows } from "../parse/csv.js";
+import { parseVersionOutput } from "../poietic.js";
 
 // Compiled tests live in dist/test/, so the repo root is two levels up.
 const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../fixtures/raw");
@@ -28,9 +29,17 @@ test("parseCreatedNode returns null when no creation was reported", () => {
   assert.equal(parseCreatedNode(fixture("17-undo.err")), null);
 });
 
-test("parseCreatedEdge matches numeric IDs and rejects the broken description", () => {
-  assert.equal(parseCreatedEdge("Created edge 42"), 42);
-  // Current build prints the ObjectID type name instead of the numeric ID.
+test("parseVersionOutput reads the v0.8 version line and ignores usage errors", () => {
+  assert.equal(parseVersionOutput("0.8\n"), "0.8");
+  assert.equal(parseVersionOutput("0.8.1\n"), "0.8.1");
+  // Pre-v0.8: usage error on stderr, no digit-only line.
+  assert.equal(parseVersionOutput("Error: Unknown option '--version'\nUsage: poietic <subcommand>\n"), null);
+});
+
+test("parseCreatedEdge matches the v0.8 'id in plane' form, bare IDs, and rejects the broken description", () => {
+  assert.deepEqual(parseCreatedEdge("Created edge 42 in plane 2"), { edgeId: 42, planeId: 2 });
+  assert.deepEqual(parseCreatedEdge("Created edge 42"), { edgeId: 42, planeId: null });
+  // Pre-v0.8 builds printed the ObjectID type name instead of the numeric ID.
   assert.equal(parseCreatedEdge("Created edge PoieticCore.TransientObject"), null);
 });
 
@@ -148,6 +157,18 @@ test("parseRunCsv summarizes the real simulation output", () => {
   assert.equal(account.final, last);
   assert.ok(account.max >= account.final);
   assert.ok(account.min <= account.initial);
+});
+
+test("parseRunCsv summarizes the v0.8 default output (no bookkeeping columns)", () => {
+  const csv = "time,rate,account,interest\n0.0,0.02,100,2.0\n1.0,0.02,102,2.04\n";
+  const run = parseRunCsv(csv);
+  assert.deepEqual(run.columns, ["time", "rate", "account", "interest"]);
+  const names = run.summary.map((s) => s.variable);
+  assert.deepEqual(names, ["rate", "account", "interest"]);
+  const account = run.summary.find((s) => s.variable === "account");
+  assert.ok(account);
+  assert.equal(account.initial, 100);
+  assert.equal(account.final, 102);
 });
 
 test("sampleRows caps length and always includes first and last", () => {

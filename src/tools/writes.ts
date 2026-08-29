@@ -158,11 +158,16 @@ export function registerWriteTools(server: McpServer, runner: PoieticRunner): vo
             exitCode: result.code,
           });
         }
-        // Current builds print "Created edge PoieticCore.TransientObject" (broken
-        // ObjectID description); recover the ID from an export instead.
-        const numeric = parseCreatedEdge(result.stderr);
-        if (numeric !== null) {
-          return ok({ edgeId: numeric, design: d });
+        // v0.8+ prints `Created edge <id> in plane <planeId>`; pre-v0.8 builds
+        // printed a broken ObjectID description (`PoieticCore.TransientObject`)
+        // and needed an export to recover the ID.
+        const created = parseCreatedEdge(result.stderr);
+        if (created) {
+          return ok({
+            edgeId: created.edgeId,
+            ...(created.planeId !== null ? { planeId: created.planeId } : {}),
+            design: d,
+          });
         }
         const json = await runner.runForStdout(["export", "-o", "-"], { design: d });
         const parsed = parseDesign(json);
@@ -188,9 +193,9 @@ export function registerWriteTools(server: McpServer, runner: PoieticRunner): vo
       title: "Set Poietic attributes",
       description:
         "Set one or more attributes on an object (node or edge), referenced by ID (preferred) or unique name. " +
-        "Each attribute is a separate CLI transaction, so N attributes create N undo history entries; " +
-        "the response states how many were applied. To set an edge attribute, use the edge's numeric ID " +
-        "(edges have no names).",
+        "On poietic-tool v0.8+ all attributes are applied in a single transaction (one undo history entry). " +
+        "On older builds each attribute is a separate CLI transaction (N entries); the response states which " +
+        "mode was used. To set an edge attribute, use the edge's numeric ID (edges have no names).",
       inputSchema: {
         ref: z.string().describe("Object reference: numeric ID (preferred) or unique name."),
         attributes: z.record(attributeValue).describe("Attributes to set, e.g. {\"formula\": \"account * rate\"} or {\"position\": [120, 40]}."),
@@ -202,6 +207,33 @@ export function registerWriteTools(server: McpServer, runner: PoieticRunner): vo
         const d = await requireDesign(runner, design);
         const entries = Object.entries(attributes ?? {});
         if (entries.length === 0) throw new PoieticError("No attributes given.");
+
+        // Preferred path: `edit set-multiple` (poietic-tool v0.8+, 3eb0b8f)
+        // applies all attributes in one transaction, so one undo reverses
+        // the whole call.
+        const assignments = entries.map(([key, value]) => `${key}=${encodeAttributeValue(value)}`);
+        const multi = await runner.run(["edit", "set-multiple", ref, ...assignments], { design: d, write: true });
+        if (multi.code === 0) {
+          return ok({
+            ref,
+            applied: entries.map(([key]) => key),
+            mode: "single-transaction",
+            historyEntriesCreated: 1,
+            detail: multi.stderr.trim(),
+            design: d,
+          });
+        }
+        // Older builds do not know set-multiple; fall back to per-attribute
+        // `edit set` calls. ArgumentParser reports unknown subcommands on
+        // stderr and exits 64; any other failure is surfaced as-is.
+        const unknownSubcommand = multi.code === 64 || /unknown|unrecognized|no such/i.test(multi.stderr);
+        if (!unknownSubcommand) {
+          throw new PoieticError(multi.stderr.trim() || "poietic edit set-multiple failed", {
+            stderr: multi.stderr,
+            exitCode: multi.code,
+          });
+        }
+
         const applied: string[] = [];
         let lastStderr = "";
         for (const [key, value] of entries) {
@@ -222,6 +254,7 @@ export function registerWriteTools(server: McpServer, runner: PoieticRunner): vo
         return ok({
           ref,
           applied,
+          mode: "per-attribute-fallback",
           historyEntriesCreated: applied.length,
           detail: lastStderr.trim(),
           design: d,

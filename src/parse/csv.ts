@@ -1,7 +1,9 @@
 /**
  * Parser for `poietic run -f csv -o -` output.
  *
- * Header: `simulation_step,time,time_delta,account,rate,interest,flow_adjusted_10`
+ * Header, poietic-tool up to v0.7 (and v0.8+ with --all-variables):
+ * `simulation_step,time,time_delta,<observed variables...>,flow_adjusted_<id>…`.
+ * v0.8+ default: `time,<object variables...>`.
  * All cells are numeric. The summarizer exists so that dumping 1000 raw
  * steps into model context is never the default.
  */
@@ -37,10 +39,13 @@ export function parseRunCsv(csv: string): ParsedRun {
     rows.push(row);
   }
 
-  // Columns beyond the first three (simulation_step, time, time_delta) are
-  // observed variables.
+  // Bookkeeping columns (by name, not position - the v0.8+ default output
+  // has no simulation_step/time_delta and starts at `time`) are not
+  // summarized; everything else is an observed variable.
+  const bookkeeping = new Set(["simulation_step", "time", "time_delta"]);
   const summary: RunSummaryVariable[] = [];
-  for (let col = 3; col < columns.length; col++) {
+  for (let col = 0; col < columns.length; col++) {
+    if (bookkeeping.has(columns[col])) continue;
     let initial = rows[0]?.[col] ?? 0;
     let final = rows[rows.length - 1]?.[col] ?? 0;
     let min = Number.POSITIVE_INFINITY;
