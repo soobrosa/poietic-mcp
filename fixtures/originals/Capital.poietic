@@ -83,16 +83,16 @@
     },
     {
       "attributes": {
-        "end_time": {
-          "type": "int",
+        "final_time": {
+          "type": "float",
           "value": 200
         },
-        "initial_time": {
-          "type": "int",
+        "start_time": {
+          "type": "float",
           "value": 0
         },
-        "time_delta": {
-          "type": "int",
+        "time_step": {
+          "type": "float",
           "value": 1
         }
       },

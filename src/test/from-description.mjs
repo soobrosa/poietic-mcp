@@ -146,7 +146,7 @@ try {
   console.log("validate ok:", validation.ok, JSON.stringify(validation.issues));
   if (!validation.ok) process.exit(1);
 
-  const run = await call("poietic_run", { steps: 200, sampleRows: 11 });
+  const run = await call("poietic_run", { finalTime: 200, sampleRows: 11 });
   const byName = Object.fromEntries(run.summary.map((s) => [s.variable, s]));
   console.log("\n=== FROM-DESCRIPTION MODEL, 200 steps ===");
   for (const v of ["capital", "resource", "harvest", "profit", "investment"]) {

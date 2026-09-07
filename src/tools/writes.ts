@@ -20,7 +20,11 @@ const designArg = {
 };
 
 const attributeValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.any()), z.record(z.any())])
-  .describe("Attribute value. Points as [x, y]; arrays and objects are JSON-encoded; formulas are plain strings.");
+  .describe("Attribute value. Points as [x, y]; arrays and objects are JSON-encoded; formulas are plain strings (wrap node names containing spaces in curly braces).");
+
+function encodeAttributeAssignments(attributes: Record<string, unknown>): string[] {
+  return Object.entries(attributes).map(([key, value]) => `${key}=${encodeAttributeValue(value)}`);
+}
 
 async function requireDesign(runner: PoieticRunner, design?: string): Promise<string> {
   const resolved = design ?? runner.getCurrentDesign();
@@ -93,11 +97,14 @@ export function registerWriteTools(server: McpServer, runner: PoieticRunner): vo
     {
       title: "Add Poietic node",
       description:
-        "Create a new node (e.g. type Stock, FlowRate, or Auxiliary) with attributes. " +
+        "Create a new node (e.g. Stock, FlowRate, or Auxiliary) or unstructured object (e.g. Simulation) " +
+        "with attributes. For a v0.9 Simulation object use start_time, time_step, final_time, solver_type, " +
+        "and flow_scaling ('inflow_first' or 'outflow_first'). " +
         "Typical attributes: name (string, required), formula (string, required - a constant like \"100\" " +
-        "or an expression like \"account * rate\"), position ([x, y]). " +
+        "or an expression like \"account * rate\"), position ([x, y]). Node names may contain spaces; " +
+        "quote them with curly braces in formulas, e.g. \"{account balance} * {interest rate}\". " +
         "Returns {objectId, planeId}. Thread the returned objectId into later calls; " +
-        "duplicate names resolve arbitrarily upstream, so prefer IDs.",
+        "prefer IDs when referring to objects.",
       inputSchema: {
         type: z.string().describe("Node type name from the metamodel (Stock, FlowRate, Auxiliary, ...)."),
         attributes: z.record(attributeValue).optional().describe("Attributes to set at creation, e.g. {\"name\": \"account\", \"formula\": \"100\"}."),
@@ -107,10 +114,7 @@ export function registerWriteTools(server: McpServer, runner: PoieticRunner): vo
     async ({ type, attributes, design }) => {
       try {
         const d = await requireDesign(runner, design);
-        const args = ["edit", "add", type];
-        for (const [key, value] of Object.entries(attributes ?? {})) {
-          args.push(`${key}=${encodeAttributeValue(value)}`);
-        }
+        const args = ["edit", "add", type, ...encodeAttributeAssignments(attributes ?? {})];
         const result = await runner.run(args, { design: d, write: true });
         if (result.code !== 0) {
           throw new PoieticError(result.stderr.trim() || "poietic edit add failed", {
@@ -137,21 +141,26 @@ export function registerWriteTools(server: McpServer, runner: PoieticRunner): vo
     {
       title: "Connect Poietic nodes",
       description:
-        "Create an edge between two nodes. Edge types: Flow (between a FlowRate and a Stock; direction is " +
-        "flow direction) and Parameter (from a value node to the node whose formula uses it). " +
-        "NOTE: edge attributes cannot be set at creation; use poietic_set_attributes afterwards if needed. " +
+        "Create a metamodel edge between two nodes. Common types are Flow (between a FlowRate and a Stock; " +
+        "direction is flow direction), Parameter (from a value node to a formula that uses it), and ChartSeries. " +
+        "On poietic-tool v0.9+, optional edge attributes are set in the same transaction. " +
         "Returns {edgeId}.",
       inputSchema: {
-        type: z.string().describe("Edge type name (Flow, Parameter)."),
+        type: z.string().describe("Edge type name from the metamodel (e.g. Flow, Parameter, ChartSeries)."),
         origin: z.string().describe("Origin node (ID or name)."),
         target: z.string().describe("Target node (ID or name)."),
+        attributes: z.record(attributeValue).optional().describe("Edge attributes to set at creation (poietic-tool v0.9+)."),
         ...designArg,
       },
     },
-    async ({ type, origin, target, design }) => {
+    async ({ type, origin, target, attributes, design }) => {
       try {
         const d = await requireDesign(runner, design);
-        const result = await runner.run(["edit", "connect", type, origin, target], { design: d, write: true });
+        const assignments = encodeAttributeAssignments(attributes ?? {});
+        const result = await runner.run(
+          ["edit", "connect", type, origin, target, ...assignments],
+          { design: d, write: true },
+        );
         if (result.code !== 0) {
           throw new PoieticError(result.stderr.trim() || "poietic edit connect failed", {
             stderr: result.stderr,
@@ -211,7 +220,7 @@ export function registerWriteTools(server: McpServer, runner: PoieticRunner): vo
         // Preferred path: `edit set-multiple` (poietic-tool v0.8+, 3eb0b8f)
         // applies all attributes in one transaction, so one undo reverses
         // the whole call.
-        const assignments = entries.map(([key, value]) => `${key}=${encodeAttributeValue(value)}`);
+        const assignments = encodeAttributeAssignments(attributes);
         const multi = await runner.run(["edit", "set-multiple", ref, ...assignments], { design: d, write: true });
         if (multi.code === 0) {
           return ok({
@@ -257,6 +266,43 @@ export function registerWriteTools(server: McpServer, runner: PoieticRunner): vo
           mode: "per-attribute-fallback",
           historyEntriesCreated: applied.length,
           detail: lastStderr.trim(),
+          design: d,
+        });
+      } catch (err) {
+        return toolError(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "poietic_unset_attributes",
+    {
+      title: "Unset Poietic attributes",
+      description:
+        "Remove one or more explicitly stored attribute values from an object in one transaction, " +
+        "letting optional attributes fall back to their defaults (poietic-tool v0.9+).",
+      inputSchema: {
+        ref: z.string().describe("Object reference: numeric ID (preferred) or name."),
+        attributes: z.array(z.string()).min(1)
+          .refine((names) => new Set(names).size === names.length, "Attribute names must be unique.")
+          .describe("Unique attribute names to remove."),
+        ...designArg,
+      },
+    },
+    async ({ ref, attributes, design }) => {
+      try {
+        const d = await requireDesign(runner, design);
+        const result = await runner.run(["edit", "unset", ref, ...attributes], { design: d, write: true });
+        if (result.code !== 0) {
+          throw new PoieticError(result.stderr.trim() || "poietic edit unset failed", {
+            stderr: result.stderr,
+            exitCode: result.code,
+          });
+        }
+        return ok({
+          ref,
+          removed: attributes,
+          detail: result.stderr.trim(),
           design: d,
         });
       } catch (err) {
@@ -331,8 +377,9 @@ export function registerWriteTools(server: McpServer, runner: PoieticRunner): vo
     {
       title: "Undo Poietic edit",
       description:
-        "Undo the last edit transaction on the design. Note: each edit tool call is one transaction, " +
-        "so one undo reverses one tool call (poietic_set_attributes with N attributes created N entries).",
+        "Undo the last edit transaction on the design. On poietic-tool v0.8+, each edit tool call is one " +
+        "transaction, so one undo reverses one call. The pre-v0.8 poietic_set_attributes fallback creates " +
+        "one transaction per attribute.",
       inputSchema: designArg,
     },
     async ({ design }) => {

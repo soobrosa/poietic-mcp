@@ -44,7 +44,9 @@ The upstream `main` copy is in the old design format (`format_version: 0.1`,
 metamodel `StockAndFlow`, string names as object references, 10 edges). This
 committed copy is a conversion to the current format (`format_version: 0.2.0`,
 metamodel `StockFlow`, numeric object/snapshot ids, plane history) with all
-parameter edges materialized.
+parameter edges materialized. Its Simulation timing attributes were migrated
+to the poietic v0.9 names (`start_time`, `time_step`, and `final_time`) without
+changing their values.
 
 Verified equivalent (2026-08-28, semantic comparison of both files):
 

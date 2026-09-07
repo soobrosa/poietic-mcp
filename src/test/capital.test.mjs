@@ -53,7 +53,13 @@ test("rebuild Capital model through MCP tools and reproduce the original simulat
   });
   await call("poietic_add_node", {
     type: "Simulation",
-    attributes: { end_time: 200, initial_time: 0, time_delta: 1 },
+    attributes: {
+      start_time: 0,
+      time_step: 1,
+      final_time: 200,
+      solver_type: "euler",
+      flow_scaling: "outflow_first",
+    },
   });
   await call("poietic_add_node", {
     type: "BibliographicalReference",
@@ -134,7 +140,7 @@ test("rebuild Capital model through MCP tools and reproduce the original simulat
   assert.equal(design.edges.length, 22);
 
   // --- and its simulation must reproduce the original, variable by variable ------
-  const builtRun = await call("poietic_run", { steps: 200, sampleRows: 1000 });
+  const builtRun = await call("poietic_run", { finalTime: 200, sampleRows: 1000 });
   const originalRun = await runCsv(BIN, ORIGINAL);
 
   assert.equal(builtRun.rows.length, originalRun.rows.length);

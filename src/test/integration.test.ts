@@ -25,7 +25,7 @@ async function makeRunner(): Promise<{ runner: PoieticRunner; scratch: string }>
   return { runner, scratch };
 }
 
-test("bank-account model end to end: build, connect, validate, run", { skip: haveBinary ? false : "poietic binary not installed" }, async () => {
+test("v0.9 model end to end: spaced names, timing options, and RK4", { skip: haveBinary ? false : "poietic binary not installed" }, async () => {
   const { runner, scratch } = await makeRunner();
   const designPath = path.join(scratch, "bank.poietic");
 
@@ -34,11 +34,11 @@ test("bank-account model end to end: build, connect, validate, run", { skip: hav
   await runner.useDesign(designPath);
 
   // Build the README model.
-  const stock = await runner.run(["edit", "add", "Stock", "name=account", "formula=100"], { design: designPath, write: true });
+  const stock = await runner.run(["edit", "add", "Stock", "name=account balance", "formula=100"], { design: designPath, write: true });
   assert.equal(stock.code, 0);
-  const aux = await runner.run(["edit", "add", "Auxiliary", "name=rate", "formula=0.02"], { design: designPath, write: true });
+  const aux = await runner.run(["edit", "add", "Auxiliary", "name=interest rate", "formula=0.02"], { design: designPath, write: true });
   assert.equal(aux.code, 0);
-  const flow = await runner.run(["edit", "add", "FlowRate", "name=interest", "formula=account * rate"], { design: designPath, write: true });
+  const flow = await runner.run(["edit", "add", "FlowRate", "name=interest flow", "formula={account balance} * {interest rate}"], { design: designPath, write: true });
   assert.equal(flow.code, 0);
 
   const stockId = /Created node (\d+)/.exec(stock.stderr)![1];
@@ -59,15 +59,22 @@ test("bank-account model end to end: build, connect, validate, run", { skip: hav
   const validate = await runner.run(["validate"], { design: designPath });
   assert.equal(validate.code, 0, `validate failed: ${validate.stderr}`);
 
-  // Simulate 10 steps at 2% per step: 100 * 1.02^10 ~= 121.899.
-  const run = await runner.run(["run", "-f", "csv", "-o", "-", "--steps", "10"], { design: designPath });
+  // Simulate through t=10 with the fixed RK4 solver and v0.9 timing names.
+  const run = await runner.run([
+    "run", "-f", "csv", "-o", "-",
+    "--start-time", "0",
+    "--final-time", "10",
+    "--time-step", "1",
+    "--solver", "rk4",
+    "--name-format", "display",
+  ], { design: designPath });
   assert.equal(run.code, 0, `run failed: ${run.stderr}`);
   const lines = run.stdout.trim().split("\n");
   const columns = lines[0].split(",");
-  const accountCol = columns.indexOf("account");
+  const accountCol = columns.indexOf("account balance");
   assert.ok(accountCol >= 0);
   const last = lines[lines.length - 1].split(",").map(Number);
-  assert.ok(Math.abs(last[accountCol] - 121.899) < 0.01, `account after 10 steps: ${last[accountCol]}`);
+  assert.ok(Math.abs(last[accountCol] - 122.140) < 0.01, `account after 10 time units: ${last[accountCol]}`);
 
   // Undo removes the last transaction; redo restores it.
   const undo = await runner.run(["edit", "undo"], { design: designPath, write: true });

@@ -16,7 +16,7 @@ direct-manipulates; both sides re-read.
 ```bash
 # 1. Build and install the poietic CLI (Swift 6.x, macOS 15+ or Linux)
 git clone https://github.com/OpenPoiesis/poietic-tool
-cd poietic-tool && ./install     # installs to ~/.swiftpm/bin/poietic
+cd poietic-tool && git checkout v0.9 && ./install  # installs to ~/.swiftpm/bin/poietic
 
 # 2. Build this server
 git clone https://github.com/soobrosa/poietic-mcp
@@ -136,6 +136,9 @@ prompt for a description of a system. It encodes node roles (Stock vs
 FlowRate vs Auxiliary), Flow vs Parameter edge semantics, formula syntax, and
 the validate-then-run ordering - including two lessons learned the hard way:
 
+- Node names can contain spaces. In formulas, wrap those names in curly
+  braces, for example `{account balance} * {interest rate}`. Name matching is
+  case-insensitive, and spaces and underscores normalize to the same name.
 - `poietic_auto_parameters` does **not** wire Parameter edges into or out of
   GraphicalFunction nodes. After auto-parameters, validate; for each issue,
   connect the missing edge explicitly and re-validate.
@@ -165,13 +168,14 @@ optional `design` override.
 | `poietic_validate()` | `{ok, issues[]}` with per-object formula/parameter errors. |
 | `poietic_new_design({path, import?})` | Create an empty design; becomes current. |
 | `poietic_add_node({type, attributes})` | Create a node; returns `{objectId, planeId}`. |
-| `poietic_connect({type, origin, target})` | Create a Flow/Parameter edge; returns `{edgeId}`. |
+| `poietic_connect({type, origin, target, attributes?})` | Create an edge, optionally with v0.9 attributes; returns `{edgeId}`. |
 | `poietic_set_attributes({ref, attributes})` | Set attributes; one undo entry (single transaction on poietic-tool v0.8+). |
+| `poietic_unset_attributes({ref, attributes})` | Remove stored attribute values in one transaction (v0.9+). |
 | `poietic_remove({ref})` | Remove a node or edge (cascades edges). |
 | `poietic_auto_parameters()` | Wire required parameter edges, drop unused ones. |
 | `poietic_undo()` / `poietic_redo()` | One tool call = one transaction. |
 | `poietic_arrange({mode, refs?})` | `circle` layout or align modes. |
-| `poietic_run({...})` | Simulate; per-variable summary + capped sample rows, optional full CSV to `outputPath`. |
+| `poietic_run({...})` | Simulate with `startTime`, `finalTime`, `timeStep`, `euler`/`rk4`, and display/normalized names; summarize results or write full CSV. |
 | `poietic_export_svg({outputPath})` | SVG diagram export. |
 | `poietic_write_dot({outputPath?})` | Graphviz DOT (stdout if no path). |
 | `poietic_export_plane` / `poietic_import_plane` | Plane exchange between design files. |
@@ -179,6 +183,13 @@ optional `design` override.
 Resources: `poietic://metamodel`, `poietic://builtins` (formula operators,
 functions and variables; poietic-tool v0.8+), `poietic://design/current`,
 `poietic://design/current/diagram.svg`.
+
+For a v0.9 `Simulation` settings object, use `start_time`, `time_step`, and
+`final_time` (replacing `initial_time`, `time_delta`, and `end_time`).
+`solver_type` accepts `euler` or the fixed `rk4` solver. `flow_scaling`
+accepts `outflow_first` or `inflow_first`; set it when competing flows may
+exceed available stock. The `steps` run option is deprecated, so prefer
+`finalTime`.
 
 Prompt: `build_stock_and_flow_model` - encodes node roles, Flow vs Parameter
 edge semantics, formula syntax, and the validate-then-run ordering.
@@ -242,7 +253,5 @@ rebuilt simulation reproduces the committed original variable by variable.
   transaction; one `undo` reverses one call. (`poietic_set_attributes` with
   several attributes is a single transaction on poietic-tool v0.8+; older
   builds create one entry per attribute.)
-- **`poietic_connect` cannot set edge attributes** (upstream TODO); use
-  `poietic_set_attributes` with the returned edge ID.
 - **Duplicate object names resolve arbitrarily upstream**, so name-based
   references are only safe when uniqueness is known. Prefer numeric IDs.

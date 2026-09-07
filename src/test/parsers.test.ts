@@ -29,9 +29,10 @@ test("parseCreatedNode returns null when no creation was reported", () => {
   assert.equal(parseCreatedNode(fixture("17-undo.err")), null);
 });
 
-test("parseVersionOutput reads the v0.8 version line and ignores usage errors", () => {
+test("parseVersionOutput reads release version lines and ignores usage errors", () => {
   assert.equal(parseVersionOutput("0.8\n"), "0.8");
   assert.equal(parseVersionOutput("0.8.1\n"), "0.8.1");
+  assert.equal(parseVersionOutput("0.9\n"), "0.9");
   // Pre-v0.8: usage error on stderr, no digit-only line.
   assert.equal(parseVersionOutput("Error: Unknown option '--version'\nUsage: poietic <subcommand>\n"), null);
 });
