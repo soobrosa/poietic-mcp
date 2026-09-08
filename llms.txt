@@ -1,0 +1,37 @@
+# poietic-mcp
+
+> An MCP server that lets language-model agents read, edit, validate, diagram,
+> and simulate Poietic Stock and Flow designs through poietic-tool v0.9.
+
+The server works on `.poietic` files inside an allowlisted workspace. Bind a
+design with `poietic_use_design` or create one with `poietic_new_design`.
+After edits, run `poietic_auto_parameters`, then `poietic_validate`, and only
+simulate when validation succeeds.
+
+Node names may contain spaces. References to such names in formulas must use
+curly braces, for example `{account balance} * {interest rate}`. Prefer
+numeric object IDs between tool calls.
+
+For Simulation objects, use `start_time`, `time_step`, and `final_time`.
+Available solvers are `euler` and `rk4`. Optional `flow_scaling` values are
+`outflow_first` and `inflow_first`. Prefer `finalTime` over the deprecated
+`steps` argument when calling `poietic_run`.
+
+The server detects external file changes and refuses writes until the design
+is read or bound again. It never merges concurrent edits.
+
+## Documentation
+
+- [README](https://raw.githubusercontent.com/soobrosa/poietic-mcp/main/README.md): Installation, client configuration, complete tool list, usage, safety model, and troubleshooting.
+- [Playground collaboration](https://raw.githubusercontent.com/soobrosa/poietic-mcp/main/PLAYGROUND.md): File handoff protocol for agents and humans editing in Poietic Playground.
+- [Changelog](https://raw.githubusercontent.com/soobrosa/poietic-mcp/main/CHANGELOG.md): Current MCP capabilities and compatibility changes.
+
+## Related projects
+
+- [poietic-tool](https://github.com/OpenPoiesis/poietic-tool): The required command-line editor and simulator.
+- [Poietic Playground](https://github.com/OpenPoiesis/poietic-playground): Visual editor for the same `.poietic` design files.
+- [Poietic](https://www.poietic.org/): Project overview and documentation.
+
+## Source
+
+- [Repository](https://github.com/soobrosa/poietic-mcp): TypeScript MCP server source, tests, and fixtures.
