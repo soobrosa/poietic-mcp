@@ -1,0 +1,63 @@
+{
+  "generatedAt": "2026-11-17T17:22:42Z",
+  "commitHash": "628bb08c5f347eef712976ba58bf69acaa63fc6c",
+  "branch": "main",
+  "pageCount": 24,
+  "topLevelSections": [
+    "overview",
+    "by-the-numbers",
+    "lore",
+    "how-to-contribute",
+    "features",
+    "systems",
+    "security",
+    "reference"
+  ],
+  "pageOrder": [
+    "overview/index.md",
+    "overview/architecture.md",
+    "overview/getting-started.md",
+    "overview/glossary.md",
+    "by-the-numbers.md",
+    "lore.md",
+    "how-to-contribute/index.md",
+    "how-to-contribute/development-workflow.md",
+    "how-to-contribute/testing.md",
+    "how-to-contribute/debugging.md",
+    "how-to-contribute/patterns-and-conventions.md",
+    "how-to-contribute/tooling.md",
+    "features/index.md",
+    "features/model-editing.md",
+    "features/simulation.md",
+    "features/exchange.md",
+    "features/resources-and-prompts.md",
+    "systems/index.md",
+    "systems/poietic-runner.md",
+    "systems/parsers.md",
+    "security.md",
+    "reference/index.md",
+    "reference/configuration.md",
+    "reference/dependencies.md"
+  ],
+  "videoOverview": {
+    "status": "ready",
+    "sizeBytes": 7324581,
+    "contentType": "video/mp4",
+    "generatedAt": "2026-11-17T19:55:00.000Z",
+    "durationSeconds": 268.65,
+    "captionTracks": [
+      {
+        "language": "en",
+        "label": "English",
+        "sizeBytes": 6660,
+        "contentType": "text/vtt"
+      }
+    ],
+    "warnings": [
+      "Regenerated with the planned toolchain: Kokoro TTS (af_heart) and Geist/Geist Mono fonts (vercel/geist-font v1.9.2)",
+      "No prior playable remote video found (droid wiki-read: access denied)",
+      "HyperFrames lint warning: composition_file_too_large (397 lines)",
+      "Phase 3.5 skipped: no apps with dev_command and available capture tool found"
+    ]
+  }
+}

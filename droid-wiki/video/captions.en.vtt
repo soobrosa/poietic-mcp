@@ -1,0 +1,323 @@
+WEBVTT
+
+00:00:02.330 --> 00:00:04.000
+Every design file in this workspace
+
+00:00:04.000 --> 00:00:05.740
+has two authors.
+
+00:00:05.740 --> 00:00:07.760
+An agent that builds and simulates
+
+00:00:07.760 --> 00:00:10.280
+system dynamics. And a human, editing
+
+00:00:10.280 --> 00:00:12.760
+by hand in Poietic Playground.
+
+00:00:13.520 --> 00:00:15.290
+poietic-mcp is the bridge that lets
+
+00:00:15.290 --> 00:00:17.520
+both work on the same file.
+
+00:00:20.110 --> 00:00:22.240
+poietic-mcp is an MCP server for
+
+00:00:22.240 --> 00:00:24.200
+Poietic stock and flow designs.
+
+00:00:24.860 --> 00:00:26.610
+It lets a language model agent
+
+00:00:26.610 --> 00:00:29.540
+read, edit, validate, and simulate any
+
+00:00:29.540 --> 00:00:30.960
+dot poietic file.
+
+00:00:31.620 --> 00:00:33.140
+The agent works from the chat.
+
+00:00:33.600 --> 00:00:35.020
+The human works in the playground.
+
+00:00:35.800 --> 00:00:36.720
+The design file is the only
+
+00:00:36.720 --> 00:00:38.420
+channel between them.
+
+00:00:40.405 --> 00:00:42.425
+The server never parses the design
+
+00:00:42.425 --> 00:00:45.095
+format itself. Instead, it drives the
+
+00:00:45.095 --> 00:00:47.175
+poietic command line tool.
+
+00:00:47.175 --> 00:00:49.195
+That is a Swift binary from
+
+00:00:49.195 --> 00:00:51.175
+the OpenPoiesis project.
+
+00:00:51.175 --> 00:00:53.105
+The server spawns it, feeds it
+
+00:00:53.105 --> 00:00:55.675
+arguments, and parses what comes back.
+
+00:00:57.320 --> 00:01:00.440
+An MCP client connects over stdio.
+
+00:01:00.440 --> 00:01:02.480
+Tool calls arrive in index and
+
+00:01:02.480 --> 00:01:04.240
+dispatch to four modules.
+
+00:01:04.240 --> 00:01:07.560
+Reads, writes, simulate, and exchange.
+
+00:01:07.560 --> 00:01:09.660
+All of them share one component:
+
+00:01:09.660 --> 00:01:12.130
+the runner. It owns every CLI
+
+00:01:12.130 --> 00:01:14.740
+spawn, plus the caches, the mutexes,
+
+00:01:14.740 --> 00:01:16.040
+and the safety rails.
+
+00:01:17.960 --> 00:01:20.010
+The surface is twenty tools.
+
+00:01:20.010 --> 00:01:21.240
+Three read the model:
+
+00:01:21.240 --> 00:01:23.200
+metamodel, design, and validate.
+
+00:01:23.920 --> 00:01:25.270
+Eleven edit it, from add node
+
+00:01:25.270 --> 00:01:27.400
+to undo. One simulates.
+
+00:01:28.020 --> 00:01:29.320
+And four handle exchange:
+
+00:01:29.320 --> 00:01:32.100
+SVG export, Graphviz dot, and plane
+
+00:01:32.100 --> 00:01:33.780
+import and export.
+
+00:01:35.805 --> 00:01:37.395
+Editing is transactional.
+
+00:01:37.395 --> 00:01:38.555
+Add a stock.
+
+00:01:38.555 --> 00:01:39.825
+Connect a flow.
+
+00:01:39.825 --> 00:01:40.875
+Set a formula.
+
+00:01:40.875 --> 00:01:43.885
+Then auto parameters wires the missing
+
+00:01:43.885 --> 00:01:45.635
+parameter edges. One caution:
+
+00:01:45.635 --> 00:01:48.515
+it skips graphical functions, so connect
+
+00:01:48.515 --> 00:01:49.685
+those by hand.
+
+00:01:49.685 --> 00:01:52.705
+Finally, validate checks every formula before
+
+00:01:52.705 --> 00:01:53.855
+anything runs.
+
+00:01:55.945 --> 00:01:58.265
+Once validation passes, the run tool
+
+00:01:58.265 --> 00:01:59.765
+simulates the model.
+
+00:01:59.765 --> 00:02:02.585
+The engine offers euler and rk4
+
+00:02:02.585 --> 00:02:05.605
+solvers. The server parses the CSV
+
+00:02:05.605 --> 00:02:08.135
+output and returns a per-variable summary
+
+00:02:08.135 --> 00:02:10.025
+with capped sample rows.
+
+00:02:10.025 --> 00:02:12.325
+A thousand time steps never flood
+
+00:02:12.325 --> 00:02:14.025
+the model context.
+
+00:02:15.530 --> 00:02:18.340
+Everything the CLI prints gets parsed.
+
+00:02:18.340 --> 00:02:21.270
+Design export JSON is normalized down
+
+00:02:21.270 --> 00:02:22.800
+to the current plane.
+
+00:02:22.800 --> 00:02:26.380
+Creation confirmations come back as regexes
+
+00:02:26.380 --> 00:02:29.820
+on stderr. Validation issues become structured
+
+00:02:29.820 --> 00:02:33.040
+objects with object ids and severities.
+
+00:02:34.560 --> 00:02:35.890
+Safety comes in layers.
+
+00:02:35.890 --> 00:02:38.100
+The CLI is spawned with argv
+
+00:02:38.100 --> 00:02:40.260
+only, so formulas never touch a
+
+00:02:40.260 --> 00:02:42.740
+shell. Design paths must stay inside
+
+00:02:42.740 --> 00:02:44.570
+the workspace allowlist.
+
+00:02:45.150 --> 00:02:47.490
+Every design gets its own mutex,
+
+00:02:47.490 --> 00:02:48.790
+because each CLI call is a
+
+00:02:49.300 --> 00:02:51.450
+whole-file read-modify-write.
+
+00:02:53.435 --> 00:02:55.235
+The fingerprint guard is the most
+
+00:02:55.235 --> 00:02:57.595
+important rail. The server hashes the
+
+00:02:57.595 --> 00:02:59.625
+file when the design is bound.
+
+00:02:59.625 --> 00:03:01.065
+If the human saves in the
+
+00:03:01.065 --> 00:03:03.565
+playground, the hash changes, and the
+
+00:03:03.565 --> 00:03:05.625
+agent's next write is refused.
+
+00:03:05.625 --> 00:03:08.525
+Conflicts are detected, never merged.
+
+00:03:08.525 --> 00:03:11.225
+Both sides re-read and continue.
+
+00:03:13.000 --> 00:03:14.710
+This server was built against a
+
+00:03:14.710 --> 00:03:18.040
+recorded CLI, not documentation.
+
+00:03:18.040 --> 00:03:20.190
+Ninety-two raw captures live in the
+
+00:03:20.190 --> 00:03:22.750
+fixtures. A test rebuilds the Capital
+
+00:03:22.750 --> 00:03:25.600
+model from Meadows' Thinking in Systems.
+
+00:03:25.600 --> 00:03:28.060
+It asserts the rebuilt simulation matches
+
+00:03:28.060 --> 00:03:30.340
+the original, variable by variable.
+
+00:03:32.305 --> 00:03:34.825
+The history is short and dense.
+
+00:03:34.825 --> 00:03:36.905
+Five commits landed on day one,
+
+00:03:36.905 --> 00:03:38.995
+in August 2026.
+
+00:03:38.995 --> 00:03:41.195
+Then an alignment with poietic tool
+
+00:03:41.195 --> 00:03:43.765
+v0.8, which fixed edge ids and
+
+00:03:43.765 --> 00:03:46.585
+added the builtins resource.
+
+00:03:46.585 --> 00:03:50.225
+In September, v0.9 brought renamed simulation
+
+00:03:50.225 --> 00:03:52.485
+settings and the rk4 solver.
+
+00:03:54.275 --> 00:03:56.325
+To run it yourself, install the
+
+00:03:56.325 --> 00:03:59.365
+poietic binary, then build this repo
+
+00:03:59.365 --> 00:04:02.115
+with npm. Register dist index js
+
+00:04:02.115 --> 00:04:04.125
+with any MCP client.
+
+00:04:04.125 --> 00:04:07.115
+Three environment variables matter:
+
+00:04:07.115 --> 00:04:09.265
+the workspace fence, the binary path,
+
+00:04:09.265 --> 00:04:11.125
+and an optional default design.
+
+00:04:13.210 --> 00:04:15.260
+That is poietic-mcp.
+
+00:04:15.260 --> 00:04:17.310
+One file, two authors.
+
+00:04:17.310 --> 00:04:19.740
+The agent builds, validates, and simulates.
+
+00:04:19.740 --> 00:04:21.790
+The human shapes the model by
+
+00:04:21.790 --> 00:04:23.880
+hand. And the fingerprint guard keeps
+
+00:04:23.880 --> 00:04:25.080
+both sides honest.
+
