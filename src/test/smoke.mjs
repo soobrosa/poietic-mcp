@@ -24,7 +24,7 @@ console.log("add stock:", stock);
 const aux = await call("poietic_add_node", { type: "Auxiliary", attributes: { name: "interest rate", formula: "0.02" } });
 const flow = await call("poietic_add_node", { type: "FlowRate", attributes: { name: "interest", formula: "{account balance} * {interest rate}" } });
 console.log("connect:", (await call("poietic_connect", { type: "Flow", origin: String(flow.objectId), target: String(stock.objectId) })).edgeId);
-console.log("auto-params:", (await call("poietic_auto_parameters", {})).edges.length, "edges");
+console.log("auto-params:", (await call("poietic_auto_parameters", {})).added, "edges added");
 console.log("validate:", (await call("poietic_validate", {})).ok);
 const run = await call("poietic_run", { finalTime: 5, solver: "rk4" });
 console.log("run:", JSON.stringify(run.summary.find((s) => s.variable === "account balance")));

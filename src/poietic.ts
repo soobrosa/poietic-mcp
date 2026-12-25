@@ -2,7 +2,7 @@
  * Spawn layer between MCP tools and the `poietic` CLI.
  *
  * Rules (each closes a specific failure mode):
- * - `execFile` with an argv array, never a shell string. Formulas contain
+ * - `spawn` with an argv array, never a shell string. Formulas contain
  *   `*`, spaces and parentheses; shell interpolation would be both a
  *   correctness bug and an injection hole.
  * - Per-design async mutex: every invocation is a whole-file
@@ -11,8 +11,11 @@
  *   write, if the file no longer matches, refuse - the design changed
  *   outside this session (probably saved in the playground).
  * - Path allowlist rooted at a configured workspace directory.
- * - Non-zero exit maps to MCP `isError` with stderr verbatim (done by the
- *   tool layer using {@link PoieticError.stderr}).
+ * - Structured command results (`--json`) are parsed into an envelope; the
+ *   exit code is not the sole success signal. Process-level failures still
+ *   carry stderr via {@link PoieticError.stderr}.
+ * - Commands that do not take a design (`metamodel`, `features`, `--version`)
+ *   must be invoked with `{ design: null }`; the runner does not add `-d`.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -22,10 +25,16 @@ import fs from "node:fs/promises";
 import { Mutex } from "async-mutex";
 
 import { FingerprintConflictError, PathNotAllowedError, PoieticError } from "./errors.js";
+import { parseEnvelope } from "./parse/result.js";
+import type { CliContent, CliEnvelope } from "./parse/result.js";
 
 export interface RunOptions {
-  /** Explicit design path (defaults to the current design or POIETIC_DESIGN). */
-  design?: string;
+  /**
+   * Explicit design path. `undefined` uses the current design or
+   * POIETIC_DESIGN; `null` means the command does not take a design at all
+   * (for example `metamodel` and `features`).
+   */
+  design?: string | null;
   /** True for mutating commands: fingerprint check before, record after. */
   write?: boolean;
   /**
@@ -55,10 +64,10 @@ export class PoieticRunner {
   /** Content hash recorded after our last write (or use_design). */
   private fingerprints = new Map<string, string>();
   private mutexes = new Map<string, Mutex>();
-  /** Cache for metamodel markdown, keyed by type name (or "" for all). */
-  private metamodelCache = new Map<string, string>();
-  /** Cache for the `builtins` cheat-sheet (static per CLI build). */
-  builtinsCache: string | null = null;
+  /** Cache for structured metamodel content, keyed by type name (or "" for all). */
+  private metamodelCache = new Map<string, CliContent>();
+  /** Cache for the `features` cheat-sheet (static per CLI build). */
+  featuresCache: string | null = null;
   /** Cached CLI version, or null until probed / if the probe failed. */
   private cliVersion: string | null = null;
   /** In-flight version probe, so concurrent callers share one spawn. */
@@ -153,6 +162,32 @@ export class PoieticRunner {
     return result.stdout;
   }
 
+  /**
+   * Run a command with `--json` and parse its structured result.
+   *
+   * The exit code is deliberately not used to decide success: `validate` exits
+   * non-zero for an invalid design while still returning a complete result.
+   * The caller inspects `status`, `content`, `issues` and `error`.
+   */
+  async runJson<Data = unknown>(
+    args: string[],
+    options?: RunOptions,
+  ): Promise<CliEnvelope<Data>> {
+    const result = await this.run([...args, "--json"], options);
+    try {
+      return parseEnvelope<Data>(result.stdout);
+    } catch (err) {
+      if (err instanceof PoieticError) {
+        const detail = result.stderr.trim();
+        throw new PoieticError(detail ? `${err.message}\n${detail}` : err.message, {
+          stderr: result.stderr,
+          exitCode: result.code,
+        });
+      }
+      throw err;
+    }
+  }
+
   invalidateMetamodelCache(): void {
     this.metamodelCache.clear();
   }
@@ -166,7 +201,7 @@ export class PoieticRunner {
     if (this.cliVersion !== null) return this.cliVersion;
     this.versionProbe ??= (async () => {
       try {
-        const result = await this.run(["--version"]);
+        const result = await this.run(["--version"], { design: null });
         const version = parseVersionOutput(result.stdout) ?? parseVersionOutput(result.stderr);
         this.cliVersion = version;
         return version;
@@ -177,12 +212,12 @@ export class PoieticRunner {
     return this.versionProbe;
   }
 
-  metamodel(type: string | undefined): string | undefined {
+  metamodel(type: string | undefined): CliContent | undefined {
     return this.metamodelCache.get(type ?? "");
   }
 
-  cacheMetamodel(type: string | undefined, markdown: string): void {
-    this.metamodelCache.set(type ?? "", markdown);
+  cacheMetamodel(type: string | undefined, content: CliContent): void {
+    this.metamodelCache.set(type ?? "", content);
   }
 
   // -------------------------------------------------------------- internals
@@ -234,7 +269,8 @@ export class PoieticRunner {
     }
   }
 
-  private resolveDesignPath(explicit?: string): string | null {
+  private resolveDesignPath(explicit?: string | null): string | null {
+    if (explicit === null) return null;
     if (explicit) return path.resolve(explicit);
     return this.getCurrentDesign();
   }

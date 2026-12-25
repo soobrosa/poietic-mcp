@@ -1,16 +1,37 @@
 /**
- * Read tools: metamodel discovery, normalized design reads, validation.
+ * Read tools: metamodel discovery, normalized design reads, object detail and
+ * validation.
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import type { PoieticRunner } from "../poietic.js";
-import { PoieticError } from "../errors.js";
-import { parseDesign } from "../parse/design.js";
-import { parseIssues } from "../parse/issues.js";
-import { ok, text, toolError } from "./common.js";
+import { parseDesignInfo, parseDesign, type NormalDesign } from "../parse/design.js";
+import { normalizeIssues } from "../parse/issues.js";
+import { requireOkContent } from "../parse/result.js";
+import { compositeArg, designArg, ok, requireDesign, pushComposite, toolError } from "./common.js";
 
-const designArg = { design: z.string().optional().describe("Path to the design file. Defaults to the current design (poietic_use_design) or POIETIC_DESIGN.") };
+export async function readDesign(
+  runner: PoieticRunner,
+  design: string | undefined,
+  composite: string | undefined,
+): Promise<NormalDesign> {
+  const resolvedDesign = requireDesign(runner, design);
+
+  const infoArgs = ["info"];
+  pushComposite(infoArgs, composite);
+  const infoEnvelope = await runner.runJson<Record<string, unknown>>(infoArgs, {
+    design: resolvedDesign,
+  });
+  const infoContent = requireOkContent(infoEnvelope, "poietic info");
+  const info = parseDesignInfo(infoContent.data);
+
+  const extractArgs = ["extract", "-o", "-"];
+  pushComposite(extractArgs, composite);
+  const json = await runner.runForStdout(extractArgs, { design: resolvedDesign });
+
+  return parseDesign(json, info);
+}
 
 export function registerReadTools(server: McpServer, runner: PoieticRunner): void {
   server.registerTool(
@@ -18,10 +39,10 @@ export function registerReadTools(server: McpServer, runner: PoieticRunner): voi
     {
       title: "Poietic metamodel",
       description:
-        "Describe the Poietic metamodel (object types, traits, attributes, edge types) as markdown. " +
-        "Pass a type name (e.g. Stock, FlowRate, Auxiliary, Flow, Parameter) for a single type, " +
-        "or omit it for all types. This is the schema-discovery path: check attribute names and " +
-        "types here before setting attributes.",
+        "Describe the Poietic metamodel as structured data. Pass a type name (e.g. Stock, FlowRate, " +
+        "Auxiliary, Flow, Parameter) for a single type, or omit it for all types. This is the " +
+        "schema-discovery path: check attribute names, types and edge rules here before setting " +
+        "attributes. The result is the tool's structured metamodel/object_type content.",
       inputSchema: {
         type: z.string().optional().describe("Metamodel type name to describe (e.g. Stock). Omit for all."),
       },
@@ -29,13 +50,13 @@ export function registerReadTools(server: McpServer, runner: PoieticRunner): voi
     async ({ type }) => {
       try {
         const cached = runner.metamodel(type);
-        if (cached) return text(cached);
+        if (cached) return ok(cached);
         const args = ["metamodel"];
         if (type) args.push(type);
-        args.push("-f", "markdown");
-        const markdown = await runner.runForStdout(args);
-        runner.cacheMetamodel(type, markdown);
-        return text(markdown);
+        const envelope = await runner.runJson<unknown>(args, { design: null });
+        const content = requireOkContent(envelope, "poietic metamodel");
+        runner.cacheMetamodel(type, content);
+        return ok(content);
       } catch (err) {
         return toolError(err);
       }
@@ -47,17 +68,49 @@ export function registerReadTools(server: McpServer, runner: PoieticRunner): voi
     {
       title: "Get Poietic design",
       description:
-        "Read the current Poietic design as normalized JSON: " +
-        "{formatVersion, metamodel, planeId, undoDepth, redoDepth, nodes[], edges[], unstructured[]}. " +
-        "Each node is {id, type, name, attributes}; each edge is {id, type, origin, target, attributes}. " +
-        "Replaces `list` and `show`. Prefer numeric IDs over names for references (duplicate names " +
-        "resolve arbitrarily upstream).",
-      inputSchema: designArg,
+        "Read the selected composite as normalized JSON: " +
+        "{formatVersion, metamodel, compositeId, compositeVersionId, mainCompositeId, roots[], " +
+        "undoDepth, redoDepth, nodes[], edges[], unstructured[]}. Each node is {id, type, name, " +
+        "attributes}; each edge is {id, type, origin, target, attributes}. IDs are strings. " +
+        "Use the optional composite argument to read another composite or composite version; " +
+        "the default is the current version of the main composite.",
+      inputSchema: { ...designArg, ...compositeArg },
     },
-    async ({ design }) => {
+    async ({ design, composite }) => {
       try {
-        const json = await runner.runForStdout(["export", "-o", "-"], { design });
-        return ok(parseDesign(json));
+        return ok(await readDesign(runner, design, composite));
+      } catch (err) {
+        return toolError(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "poietic_inspect",
+    {
+      title: "Inspect Poietic object",
+      description:
+        "Describe one object in a composite version by ID (preferred) or unique name. The result " +
+        "is the tool's current structured inspect outline (sections with title/value items); " +
+        "it is intended for reading, not for typed attribute access. Use poietic_get_design for " +
+        "typed attribute values.",
+      inputSchema: {
+        ref: z.string().describe("Object ID (preferred) or unique name."),
+        verbose: z.boolean().optional().describe("Include stored value types in the outline."),
+        ...designArg,
+        ...compositeArg,
+      },
+    },
+    async ({ ref, verbose, design, composite }) => {
+      try {
+        const resolvedDesign = requireDesign(runner, design);
+        const args = ["inspect"];
+        pushComposite(args, composite);
+        if (verbose) args.push("--verbose");
+        args.push(ref);
+        const envelope = await runner.runJson<unknown>(args, { design: resolvedDesign });
+        const content = requireOkContent(envelope, "poietic inspect");
+        return ok({ ...content, design: resolvedDesign });
       } catch (err) {
         return toolError(err);
       }
@@ -69,27 +122,38 @@ export function registerReadTools(server: McpServer, runner: PoieticRunner): voi
     {
       title: "Validate Poietic design",
       description:
-        "Validate the design for errors (formula errors, unknown parameters). Returns {ok, issues[], summary} " +
-        "where each issue is {objectId, typeName, name, severity, message}. Run this after editing and " +
-        "before simulating.",
-      inputSchema: designArg,
+        "Validate the selected composite version for issues (formula errors, unknown parameters, " +
+        "metamodel or planning findings). Returns {ok, issues[]} where each issue is " +
+        "{identifier, severity, message, object?, hints[], relatedObjectIds[]}. An invalid design " +
+        "is a normal result with ok=false, not a tool failure. Run this after editing and before " +
+        "simulating.",
+      inputSchema: { ...designArg, ...compositeArg },
     },
-    async ({ design }) => {
+    async ({ design, composite }) => {
       try {
-        const result = await runner.run(["validate"], { design });
-        if (result.code === 0 && result.stderr.trim() === "" && result.stdout.trim() === "") {
-          // Some builds stay quiet on success.
-          return ok({ ok: true, issues: [], summary: null });
-        }
-        const parsed = parseIssues(result.stderr);
-        if (result.code !== 0 && !parsed.ok && parsed.issues.length === 0) {
-          // Not an issue report - a hard failure (e.g. missing file).
-          throw new PoieticError(result.stderr.trim() || `poietic validate failed (exit ${result.code})`, {
-            stderr: result.stderr,
-            exitCode: result.code,
+        const resolvedDesign = requireDesign(runner, design);
+        const args = ["validate"];
+        pushComposite(args, composite);
+        const envelope = await runner.runJson<{ valid: boolean }>(args, {
+          design: resolvedDesign,
+        });
+
+        // An invalid validation is a complete result with content and issues,
+        // not a command failure. Hard failures have no validation content.
+        const content = envelope.content;
+        if (content?.kind === "validation") {
+          return ok({
+            ok: content.data.valid,
+            issues: normalizeIssues(envelope.issues),
           });
         }
-        return ok(parsed);
+        // A successful validation should always carry content; keep the
+        // requireOkContent path for a malformed or failed result.
+        const okContent = requireOkContent(envelope, "poietic validate");
+        return ok({
+          ok: okContent.data.valid,
+          issues: normalizeIssues(envelope.issues),
+        });
       } catch (err) {
         return toolError(err);
       }

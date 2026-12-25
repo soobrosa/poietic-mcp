@@ -1,9 +1,13 @@
 /**
  * Error types mapped onto MCP tool errors.
  *
- * Upstream `poietic` ToolError messages are already informative;
- * we pass stderr through verbatim rather than paraphrasing.
+ * A process failure (missing binary, path refusal, fingerprint conflict, raw
+ * command failure) is a `PoieticError`. A complete structured command result
+ * whose `status` is `error` becomes a `PoieticCommandError`, carrying the
+ * CLI's stable error object and design issues for the model.
  */
+import type { CliError, CliIssue } from "./parse/result.js";
+
 export class PoieticError extends Error {
   /** Verbatim stderr from the CLI, when the failure came from a process run. */
   readonly stderr?: string;
@@ -14,6 +18,22 @@ export class PoieticError extends Error {
     this.name = "PoieticError";
     this.stderr = options?.stderr;
     this.exitCode = options?.exitCode;
+  }
+}
+
+/** A complete `status: "error"` command result from the CLI. */
+export class PoieticCommandError extends PoieticError {
+  readonly cliError?: CliError;
+  readonly issues: CliIssue[];
+
+  constructor(
+    message: string,
+    options: { error?: CliError; issues?: CliIssue[]; stderr?: string; exitCode?: number },
+  ) {
+    super(message, options);
+    this.name = "PoieticCommandError";
+    this.cliError = options.error;
+    this.issues = options.issues ?? [];
   }
 }
 

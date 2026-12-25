@@ -47,12 +47,12 @@ version:
 - **Parameter** edges connect value nodes into the formulas that use them;
   run `poietic_auto_parameters` after formula/connection edits so required
   edges exist and stale ones are gone.
-- Always `poietic_validate` before `poietic_run`; thread numeric object IDs,
-  not names.
+- Always `poietic_validate` before `poietic_run`; thread object IDs, not
+  names.
 
 ## Undo semantics
 
-Each tool call is one upstream transaction (one undo entry). Note that
-`poietic_set_attributes` with N attributes creates N entries - one `undo`
-reverses only the last attribute. Undo/redo here is the design's own plane
-history, shared with the playground's undo.
+Each tool call is one upstream transaction (one undo entry).
+`poietic_set_attributes` with several attributes is also one transaction.
+Undo/redo here is the design's own history, shared with the playground's
+undo.

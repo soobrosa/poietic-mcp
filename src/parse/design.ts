@@ -1,11 +1,13 @@
 /**
- * Parsers for `poietic export -o -` JSON output.
+ * Parser for the design content returned by `poietic extract -o -`.
  *
- * Export is the single read path: never parse `list` or `show`.
- * The export JSON contains every snapshot ever created (each edit derives a
- * new plane), so normalization keeps only the snapshots referenced by the
- * current plane (from `system_references`), then splits nodes / edges /
- * unstructured by topology.
+ * The extract document is design content, not a command result. Its
+ * `format_version` is the design content contract; `parseDesign` accepts only
+ * the format this server was written for. Command-result envelopes are parsed
+ * separately in `result.ts`.
+ *
+ * The document contains object content only. Composite selection and design
+ * metadata come from a separate `info --json` command.
  */
 
 export interface TypedAttribute {
@@ -13,54 +15,81 @@ export interface TypedAttribute {
   type: string;
 }
 
-interface RawSnapshot {
-  object_id: number;
-  snapshot_id: number;
-  type: string;
-  topology: string;
-  attributes: Record<string, TypedAttribute>;
-  references?: number[];
+interface RawExtractObject {
+  object_id?: string | number;
+  version_id?: string | number;
+  type?: string;
+  topology?: string;
+  attributes?: Record<string, TypedAttribute>;
+  references?: (string | number)[];
 }
 
-interface RawPlane {
-  id: number;
-  snapshots: number[];
-  name?: string;
-}
-
-interface RawDesign {
+interface RawExtract {
   format_version: string;
-  metamodel: string;
-  snapshots: RawSnapshot[];
-  planes?: RawPlane[];
-  system_references?: { type: string; id: number; name: string }[];
-  system_lists?: { name: string; item_type: string; ids: number[] }[];
+  metamodel?: string;
+  objects?: RawExtractObject[];
+}
+
+/** Metadata from `info --json` that gives the extract its design context. */
+export interface DesignInfo {
+  compositeId: string | null;
+  compositeVersionId: string | null;
+  mainCompositeId: string | null;
+  roots: DesignRoot[];
+  undoDepth: number;
+  redoDepth: number;
+}
+
+export interface DesignRoot {
+  name: string;
+  compositeId: string;
 }
 
 export interface NormalNode {
-  id: number;
+  id: string;
   type: string;
   name: string | null;
   attributes: Record<string, unknown>;
 }
 
 export interface NormalEdge {
-  id: number;
+  id: string;
   type: string;
-  origin: number;
-  target: number;
+  origin: string;
+  target: string;
   attributes: Record<string, unknown>;
 }
 
 export interface NormalDesign {
   formatVersion: string;
   metamodel: string;
-  planeId: number | null;
+  compositeId: string | null;
+  compositeVersionId: string | null;
+  mainCompositeId: string | null;
+  roots: DesignRoot[];
   undoDepth: number;
   redoDepth: number;
   nodes: NormalNode[];
   edges: NormalEdge[];
   unstructured: NormalNode[];
+}
+
+/**
+ * Design content version understood by this parser.
+ *
+ * Contract note: command-result schema 1 and design content 0.3.0 are both
+ * consumed by this server. The current policy is that a design-format change
+ * is reviewed together with the tool's command schema, because foreign
+ * consumers must not silently see a changed content shape. The tool/core
+ * sources carry the corresponding reminder; update both sides when either
+ * version changes.
+ */
+export const SUPPORTED_DESIGN_FORMAT_VERSION = "0.3.0";
+
+function stringValue(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  return null;
 }
 
 function plainAttributes(attrs: Record<string, TypedAttribute> | undefined): Record<string, unknown> {
@@ -72,73 +101,102 @@ function plainAttributes(attrs: Record<string, TypedAttribute> | undefined): Rec
   return out;
 }
 
-export function parseDesign(json: string): NormalDesign {
-  const raw = JSON.parse(json) as RawDesign;
+function nameOf(attributes: Record<string, unknown>): string | null {
+  const name = attributes.name;
+  return typeof name === "string" ? name : null;
+}
 
-  // Current plane: the `current_plane` system reference.
-  const currentRef = raw.system_references?.find((r) => r.type === "plane" && r.name === "current_plane");
-  const planeId = currentRef?.id ?? null;
-  const plane = raw.planes?.find((p) => p.id === planeId);
-  const currentSnapshotIds = new Set(plane?.snapshots ?? []);
+/** Numeric-aware comparison for string object IDs. */
+export function compareIds(a: string, b: string): number {
+  const numericA = /^-?\d+$/.test(a) ? Number(a) : null;
+  const numericB = /^-?\d+$/.test(b) ? Number(b) : null;
+  if (numericA !== null && numericB !== null) return numericA - numericB;
+  return a.localeCompare(b);
+}
 
-  // Fall back: if we cannot determine the current plane, keep the latest
-  // snapshot per object (highest snapshot_id).
-  const kept: RawSnapshot[] = [];
-  if (currentSnapshotIds.size > 0) {
-    for (const snap of raw.snapshots) {
-      if (currentSnapshotIds.has(snap.snapshot_id)) kept.push(snap);
+/** Normalize the `info` design_info payload. */
+export function parseDesignInfo(data: Record<string, unknown>): DesignInfo {
+  const rootsValue = data.roots;
+  const roots: DesignRoot[] = [];
+  if (rootsValue && typeof rootsValue === "object" && !Array.isArray(rootsValue)) {
+    for (const [name, value] of Object.entries(rootsValue)) {
+      const compositeId = stringValue(value);
+      if (compositeId !== null) roots.push({ name, compositeId });
     }
-  } else {
-    const latest = new Map<number, RawSnapshot>();
-    for (const snap of raw.snapshots) {
-      const prev = latest.get(snap.object_id);
-      if (!prev || prev.snapshot_id < snap.snapshot_id) latest.set(snap.object_id, snap);
-    }
-    kept.push(...latest.values());
+    roots.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  return {
+    compositeId: stringValue(data.composite_id),
+    compositeVersionId: stringValue(data.composite_version_id),
+    mainCompositeId: stringValue(data.main_composite_id),
+    roots,
+    undoDepth: typeof data.undoable_points_count === "number" ? data.undoable_points_count : 0,
+    redoDepth: typeof data.redoable_points_count === "number" ? data.redoable_points_count : 0,
+  };
+}
+
+export function emptyDesignInfo(): DesignInfo {
+  return {
+    compositeId: null,
+    compositeVersionId: null,
+    mainCompositeId: null,
+    roots: [],
+    undoDepth: 0,
+    redoDepth: 0,
+  };
+}
+
+export function parseDesign(json: string, info: DesignInfo = emptyDesignInfo()): NormalDesign {
+  const raw = JSON.parse(json) as RawExtract;
+
+  if (raw.format_version !== SUPPORTED_DESIGN_FORMAT_VERSION) {
+    throw new Error(
+      `Unsupported design content format ${String(raw.format_version)}; ` +
+        `this server supports ${SUPPORTED_DESIGN_FORMAT_VERSION}.`,
+    );
   }
 
   const nodes: NormalNode[] = [];
   const edges: NormalEdge[] = [];
   const unstructured: NormalNode[] = [];
 
-  for (const snap of kept) {
-    if (snap.topology === "node") {
-      nodes.push({
-        id: snap.object_id,
-        type: snap.type,
-        name: (snap.attributes["name"]?.value as string) ?? null,
-        attributes: plainAttributes(snap.attributes),
-      });
-    } else if (snap.topology === "edge" && snap.references && snap.references.length >= 2) {
-      edges.push({
-        id: snap.object_id,
-        type: snap.type,
-        origin: snap.references[0],
-        target: snap.references[1],
-        attributes: plainAttributes(snap.attributes),
-      });
+  for (const object of raw.objects ?? []) {
+    const id = stringValue(object.object_id);
+    if (id === null) continue;
+    const type = object.type ?? "(unknown)";
+    const attributes = plainAttributes(object.attributes);
+    const topology = object.topology ?? "unstructured";
+
+    if (topology === "edge" && object.references && object.references.length >= 2) {
+      const origin = stringValue(object.references[0]);
+      const target = stringValue(object.references[1]);
+      if (origin !== null && target !== null) {
+        edges.push({ id, type, origin, target, attributes });
+        continue;
+      }
+    }
+
+    if (topology === "node") {
+      nodes.push({ id, type, name: nameOf(attributes), attributes });
     } else {
-      unstructured.push({
-        id: snap.object_id,
-        type: snap.type,
-        name: (snap.attributes["name"]?.value as string) ?? null,
-        attributes: plainAttributes(snap.attributes),
-      });
+      unstructured.push({ id, type, name: nameOf(attributes), attributes });
     }
   }
 
-  nodes.sort((a, b) => a.id - b.id);
-  edges.sort((a, b) => a.id - b.id);
-
-  const undo = raw.system_lists?.find((l) => l.name === "undo")?.ids ?? [];
-  const redo = raw.system_lists?.find((l) => l.name === "redo")?.ids ?? [];
+  nodes.sort((a, b) => compareIds(a.id, b.id));
+  edges.sort((a, b) => compareIds(a.id, b.id));
+  unstructured.sort((a, b) => compareIds(a.id, b.id));
 
   return {
     formatVersion: raw.format_version,
-    metamodel: raw.metamodel,
-    planeId,
-    undoDepth: undo.length,
-    redoDepth: redo.length,
+    metamodel: raw.metamodel ?? "",
+    compositeId: info.compositeId,
+    compositeVersionId: info.compositeVersionId,
+    mainCompositeId: info.mainCompositeId,
+    roots: info.roots,
+    undoDepth: info.undoDepth,
+    redoDepth: info.redoDepth,
     nodes,
     edges,
     unstructured,
@@ -149,25 +207,21 @@ export function parseDesign(json: string): NormalDesign {
 export function findEdge(
   design: NormalDesign,
   type: string,
-  originId: number,
-  targetId: number,
+  originId: string,
+  targetId: string,
 ): NormalEdge | undefined {
   return design.edges
     .filter((e) => e.type === type && e.origin === originId && e.target === targetId)
-    .sort((a, b) => b.id - a.id)[0];
+    .sort((a, b) => compareIds(b.id, a.id))[0];
 }
 
-/** Resolve a node by numeric ID or exact unique name. Returns undefined if not found or ambiguous. */
-export function resolveNode(
-  design: NormalDesign,
-  ref: string | number,
-): NormalNode | undefined {
-  if (typeof ref === "number" || /^\d+$/.test(String(ref))) {
-    const id = Number(ref);
-    return design.nodes.find((n) => n.id === id);
+/** Resolve a node by object ID or exact name. Returns undefined if absent or ambiguous. */
+export function resolveNode(design: NormalDesign, ref: string | number): NormalNode | undefined {
+  const reference = String(ref);
+  if (/^\d+$/.test(reference)) {
+    return design.nodes.find((n) => n.id === reference);
   }
-  const name = String(ref);
-  const matches = design.nodes.filter((n) => n.name === name);
+  const matches = design.nodes.filter((n) => n.name === reference);
   // Duplicate names resolve arbitrarily upstream; refuse ambiguity.
   return matches.length === 1 ? matches[0] : undefined;
 }

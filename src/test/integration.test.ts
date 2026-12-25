@@ -1,10 +1,10 @@
 /**
  * Integration test: build the README bank-account model end to end through
  * the runner layer (the same layer the MCP tools call), then simulate and
- * assert the account grows at 2% per step. Also covers undo/redo and the
- * fingerprint guard.
+ * assert the account grows at 2% per step. Also covers structured validation
+ * errors, composite selection, undo/redo and the fingerprint guard.
  *
- * Requires the `poietic` binary (POIETIC_BIN or ~/.swiftpm/bin/poietic).
+ * Requires a poietic-tool v0.12+ binary (POIETIC_BIN or ~/.swiftpm/bin/poietic).
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,6 +14,8 @@ import os from "node:os";
 
 import { PoieticRunner } from "../poietic.js";
 import { FingerprintConflictError } from "../errors.js";
+import { requireOkContent } from "../parse/result.js";
+import { parseSimulationColumns, type SimulationContent } from "../parse/csv.js";
 
 const haveBinary = await fs
   .access(process.env.POIETIC_BIN ?? path.join(os.homedir(), ".swiftpm", "bin", "poietic"))
@@ -25,86 +27,169 @@ async function makeRunner(): Promise<{ runner: PoieticRunner; scratch: string }>
   return { runner, scratch };
 }
 
-test("v0.9 model end to end: spaced names, timing options, and RK4", { skip: haveBinary ? false : "poietic binary not installed" }, async () => {
+test("v0.12 model end to end: spaced names, timing options, RK4, undo/redo", { skip: haveBinary ? false : "poietic binary not installed" }, async () => {
   const { runner, scratch } = await makeRunner();
   const designPath = path.join(scratch, "bank.poietic");
 
   // Create and bind.
-  await runner.run(["new"], { design: designPath, create: true });
+  requireOkContent(await runner.runJson(["new"], { design: designPath, create: true }));
   await runner.useDesign(designPath);
 
   // Build the README model.
-  const stock = await runner.run(["edit", "add", "Stock", "name=account balance", "formula=100"], { design: designPath, write: true });
-  assert.equal(stock.code, 0);
-  const aux = await runner.run(["edit", "add", "Auxiliary", "name=interest rate", "formula=0.02"], { design: designPath, write: true });
-  assert.equal(aux.code, 0);
-  const flow = await runner.run(["edit", "add", "FlowRate", "name=interest flow", "formula={account balance} * {interest rate}"], { design: designPath, write: true });
-  assert.equal(flow.code, 0);
-
-  const stockId = /Created node (\d+)/.exec(stock.stderr)![1];
-  const auxId = /Created node (\d+)/.exec(aux.stderr)![1];
-  const flowId = /Created node (\d+)/.exec(flow.stderr)![1];
+  const stock = requireOkContent(
+    await runner.runJson<{ object_id: string }>(
+      ["edit", "add", "Stock", "name=account balance", "formula=100"],
+      { design: designPath, write: true },
+    ),
+  );
+  const aux = requireOkContent(
+    await runner.runJson<{ object_id: string }>(
+      ["edit", "add", "Auxiliary", "name=interest rate", "formula=0.02"],
+      { design: designPath, write: true },
+    ),
+  );
+  const flow = requireOkContent(
+    await runner.runJson<{ object_id: string }>(
+      ["edit", "add", "FlowRate", "name=interest flow", "formula={account balance} * {interest rate}"],
+      { design: designPath, write: true },
+    ),
+  );
 
   // Flow edge from the FlowRate into the Stock.
-  const flowEdge = await runner.run(["edit", "connect", "Flow", flowId, stockId], { design: designPath, write: true });
-  assert.equal(flowEdge.code, 0);
+  requireOkContent(await runner.runJson(
+    ["edit", "connect", "Flow", flow.data.object_id, stock.data.object_id],
+    { design: designPath, write: true },
+  ));
   // Parameter edge from the Auxiliary into the FlowRate.
-  const paramEdge = await runner.run(["edit", "connect", "Parameter", auxId, flowId], { design: designPath, write: true });
-  assert.equal(paramEdge.code, 0);
+  requireOkContent(await runner.runJson(
+    ["edit", "connect", "Parameter", aux.data.object_id, flow.data.object_id],
+    { design: designPath, write: true },
+  ));
 
-  // Parameter edge for the stock reference in the formula.
-  const auto = await runner.run(["edit", "auto-parameters", "-v"], { design: designPath, write: true });
-  assert.equal(auto.code, 0);
+  const auto = requireOkContent(
+    await runner.runJson<{ added: number; removed: number }>(
+      ["edit", "auto-parameters"],
+      { design: designPath, write: true },
+    ),
+  );
+  assert.ok(auto.data.added >= 1);
 
-  const validate = await runner.run(["validate"], { design: designPath });
-  assert.equal(validate.code, 0, `validate failed: ${validate.stderr}`);
+  const validation = await runner.runJson<{ valid: boolean }>(["validate"], { design: designPath });
+  assert.equal(validation.status, "ok");
+  assert.equal(requireOkContent(validation).data.valid, true);
 
-  // Simulate through t=10 with the fixed RK4 solver and v0.9 timing names.
-  const run = await runner.run([
-    "run", "-f", "csv", "-o", "-",
+  // Simulate through t=10 with the fixed RK4 solver.
+  const run = await runner.runJson<SimulationContent>([
+    "run", "--inline-result",
     "--start-time", "0",
     "--final-time", "10",
     "--time-step", "1",
     "--solver", "rk4",
     "--name-format", "display",
   ], { design: designPath });
-  assert.equal(run.code, 0, `run failed: ${run.stderr}`);
-  const lines = run.stdout.trim().split("\n");
-  const columns = lines[0].split(",");
-  const accountCol = columns.indexOf("account balance");
+  const parsed = parseSimulationColumns(requireOkContent(run).data.columns);
+  const accountCol = parsed.columns.indexOf("account balance");
   assert.ok(accountCol >= 0);
-  const last = lines[lines.length - 1].split(",").map(Number);
-  assert.ok(Math.abs(last[accountCol] - 122.140) < 0.01, `account after 10 time units: ${last[accountCol]}`);
+  const last = parsed.rows[parsed.rows.length - 1][accountCol];
+  assert.ok(Math.abs(last - 122.140) < 0.01, `account after 10 time units: ${last}`);
 
   // Undo removes the last transaction; redo restores it.
-  const undo = await runner.run(["edit", "undo"], { design: designPath, write: true });
-  assert.equal(undo.code, 0);
-  const redo = await runner.run(["edit", "redo"], { design: designPath, write: true });
-  assert.equal(redo.code, 0);
+  const undo = await runner.runJson<{ action: string }>(["edit", "undo"], {
+    design: designPath,
+    write: true,
+  });
+  assert.equal(requireOkContent(undo).data.action, "undo");
+  const redo = await runner.runJson<{ action: string }>(["edit", "redo"], {
+    design: designPath,
+    write: true,
+  });
+  assert.equal(requireOkContent(redo).data.action, "redo");
+});
+
+test("invalid validation is a complete error-status result with issues", { skip: haveBinary ? false : "poietic binary not installed" }, async () => {
+  const { runner, scratch } = await makeRunner();
+  const designPath = path.join(scratch, "broken.poietic");
+  requireOkContent(await runner.runJson(["new"], { design: designPath, create: true }));
+  await runner.useDesign(designPath);
+  requireOkContent(await runner.runJson(
+    ["edit", "add", "Stock", "name=broken", "formula=nonexistent"],
+    { design: designPath, write: true },
+  ));
+
+  const validation = await runner.runJson<{ valid: boolean }>(["validate"], { design: designPath });
+  assert.equal(validation.status, "error");
+  assert.equal(validation.content?.kind, "validation");
+  assert.equal((validation.content?.data as { valid: boolean }).valid, false);
+  assert.ok(validation.issues.length > 0);
+  assert.ok(validation.issues.every((issue) => issue.severity === "error" || issue.severity === "warning"));
+});
+
+test("composite selection reads and edits a non-main composite", { skip: haveBinary ? false : "poietic binary not installed" }, async () => {
+  const { runner, scratch } = await makeRunner();
+  const designPath = path.join(scratch, "composites.poietic");
+  requireOkContent(await runner.runJson(["new"], { design: designPath, create: true }));
+  await runner.useDesign(designPath);
+  requireOkContent(await runner.runJson(
+    ["edit", "add", "Stock", "name=main_stock", "formula=1"],
+    { design: designPath, write: true },
+  ));
+
+  const created = requireOkContent(
+    await runner.runJson<{ composite_id: string; version_id: string }>(
+      ["edit", "create-composite"],
+      { design: designPath, write: true },
+    ),
+  );
+  requireOkContent(await runner.runJson(
+    ["edit", "add", "Auxiliary", "name=second", "formula=1", "--composite", created.data.composite_id],
+    { design: designPath, write: true },
+  ));
+
+  const listed = await runner.runJson<{ nodes: { name?: string }[]; edges: unknown[] }>(
+    ["list", "objects", "--composite", created.data.composite_id],
+    { design: designPath },
+  );
+  const objects = requireOkContent(listed).data;
+  assert.deepEqual(objects.nodes.map((node) => node.name), ["second"]);
+
+  const validation = await runner.runJson<{ valid: boolean }>(
+    ["validate", "--composite", created.data.composite_id],
+    { design: designPath },
+  );
+  assert.equal(validation.status, "ok");
+  assert.equal(requireOkContent(validation).data.valid, true);
 });
 
 test("fingerprint guard refuses writes after external modification", { skip: haveBinary ? false : "poietic binary not installed" }, async () => {
   const { runner, scratch } = await makeRunner();
   const designPath = path.join(scratch, "guard.poietic");
-  await runner.run(["new"], { design: designPath, create: true });
+  requireOkContent(await runner.runJson(["new"], { design: designPath, create: true }));
   await runner.useDesign(designPath);
 
   // External change (as if the playground saved the file): a valid design,
   // not produced by this session.
   const otherPath = path.join(scratch, "other.poietic");
-  await runner.run(["new"], { design: otherPath, create: true });
-  await runner.run(["edit", "add", "Stock", "name=external", "formula=1"], { design: otherPath, write: true });
+  requireOkContent(await runner.runJson(["new"], { design: otherPath, create: true }));
+  requireOkContent(await runner.runJson(
+    ["edit", "add", "Stock", "name=external", "formula=1"],
+    { design: otherPath, write: true },
+  ));
   await fs.copyFile(otherPath, designPath);
 
   await assert.rejects(
-    () => runner.run(["edit", "add", "Stock", "name=x", "formula=0"], { design: designPath, write: true }),
+    () => runner.runJson(
+      ["edit", "add", "Stock", "name=x", "formula=0"],
+      { design: designPath, write: true },
+    ),
     FingerprintConflictError,
   );
 
   // Re-binding refreshes the baseline and unblocks writes.
   await runner.useDesign(designPath);
-  const add = await runner.run(["edit", "add", "Stock", "name=x", "formula=0"], { design: designPath, write: true });
-  assert.equal(add.code, 0, add.stderr);
+  requireOkContent(await runner.runJson(
+    ["edit", "add", "Stock", "name=x", "formula=0"],
+    { design: designPath, write: true },
+  ));
 });
 
 test("path allowlist rejects designs outside the workspace", async () => {

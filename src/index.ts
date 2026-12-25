@@ -37,7 +37,7 @@ async function main(): Promise<void> {
   const version = await runner.getVersion();
   process.stderr.write(
     `poietic-mcp running (poietic binary: ${runner.bin}` +
-      (version ? `, version: ${version}` : ", version: unknown (needs poietic-tool v0.8+)") +
+      (version ? `, version: ${version}` : ", version: unknown (needs poietic-tool v0.12+)") +
       `, workspace: ${runner.workspace})\n`,
   );
 }

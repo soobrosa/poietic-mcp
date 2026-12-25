@@ -1,0 +1,1 @@
+{"error":{"code":"tool_error","hints":["See the list of available objects and their names by using the 'list' command."],"message":"Unknown object 'nosuch'"},"issues":[],"schema_version":1,"status":"error"}

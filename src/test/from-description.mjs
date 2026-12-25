@@ -104,7 +104,7 @@ try {
 
   // Recipe step 5: wire parameters automatically.
   const auto = await call("poietic_auto_parameters", {});
-  console.log("auto-parameters wired:", auto.edges.filter((e) => e.kind === "connected").length, "edges");
+  console.log("auto-parameters:", auto.added, "added,", auto.removed, "removed,", auto.missingUnnamed, "missing unnamed");
 
   // --- recovery loop: auto-parameters does not wire graphical functions -----
   // (discovered by this experiment). Interpret the issues and connect
@@ -118,7 +118,7 @@ try {
     const connected = [];
     for (const issue of validation.issues) {
       const unknown = /Unknown variable '(.+?)'/.exec(issue.message);
-      const target = design.nodes.find((n) => n.id === issue.objectId);
+      const target = design.nodes.find((n) => n.id === issue.object?.id);
       if (unknown && target && byName.has(unknown[1])) {
         const src = byName.get(unknown[1]);
         const already = design.edges.some((e) => e.type === "Parameter"
