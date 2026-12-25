@@ -1,172 +1,205 @@
 /**
- * Parser unit tests against Phase 0 fixtures (recorded real CLI output).
+ * Parser unit tests for the structured command result, design content 0.3.0
+ * and simulation output.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
 
-import { parseDesign, findEdge, resolveNode } from "../parse/design.js";
-import { parseIssues } from "../parse/issues.js";
-import { parseCreatedNode, parseCreatedEdge, parseAutoParameters } from "../parse/created.js";
-import { parseRunCsv, sampleRows } from "../parse/csv.js";
+import { parseEnvelope, requireOkContent } from "../parse/result.js";
+import { normalizeIssues } from "../parse/issues.js";
+import { parseDesign, parseDesignInfo, findEdge, resolveNode } from "../parse/design.js";
+import { parseRunCsv, parseSimulationColumns, sampleRows } from "../parse/csv.js";
 import { parseVersionOutput } from "../poietic.js";
+import { PoieticCommandError } from "../errors.js";
 
-// Compiled tests live in dist/test/, so the repo root is two levels up.
-const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../fixtures/raw");
-
-function fixture(name: string): string {
-  return readFileSync(path.join(FIXTURES, name), "utf8");
-}
-
-test("parseCreatedNode matches the real 'Created node' stderr", () => {
-  const created = parseCreatedNode(fixture("04-add-stock.err"));
-  assert.deepEqual(created, { objectId: 4, planeId: 2 });
+const EXTRACT = JSON.stringify({
+  format_version: "0.3.0",
+  metamodel: "StockFlow",
+  objects: [
+    {
+      object_id: 4,
+      version_id: 3,
+      type: "Stock",
+      topology: "node",
+      attributes: {
+        name: { type: "string", value: "account" },
+        formula: { type: "string", value: "100" },
+        position: { type: "point", value: [0, 0] },
+      },
+    },
+    {
+      object_id: 7,
+      version_id: 6,
+      type: "FlowRate",
+      topology: "node",
+      attributes: {
+        name: { type: "string", value: "growth" },
+        formula: { type: "string", value: "10" },
+      },
+    },
+    {
+      object_id: 10,
+      version_id: 9,
+      type: "Flow",
+      topology: "edge",
+      references: [7, 4],
+      attributes: {},
+    },
+  ],
 });
 
-test("parseCreatedNode returns null when no creation was reported", () => {
-  assert.equal(parseCreatedNode(fixture("17-undo.err")), null);
-});
-
-test("parseVersionOutput reads release version lines and ignores usage errors", () => {
-  assert.equal(parseVersionOutput("0.8\n"), "0.8");
-  assert.equal(parseVersionOutput("0.8.1\n"), "0.8.1");
-  assert.equal(parseVersionOutput("0.9\n"), "0.9");
-  // Pre-v0.8: usage error on stderr, no digit-only line.
-  assert.equal(parseVersionOutput("Error: Unknown option '--version'\nUsage: poietic <subcommand>\n"), null);
-});
-
-test("parseCreatedEdge matches the v0.8 'id in plane' form, bare IDs, and rejects the broken description", () => {
-  assert.deepEqual(parseCreatedEdge("Created edge 42 in plane 2"), { edgeId: 42, planeId: 2 });
-  assert.deepEqual(parseCreatedEdge("Created edge 42"), { edgeId: 42, planeId: null });
-  // Pre-v0.8 builds printed the ObjectID type name instead of the numeric ID.
-  assert.equal(parseCreatedEdge("Created edge PoieticCore.TransientObject"), null);
-});
-
-test("parseAutoParameters matches connected and disconnected edges", () => {
-  const edges = parseAutoParameters(fixture("30-auto-params.err"));
-  assert.equal(edges.length, 1);
-  assert.deepEqual(edges[0], {
-    kind: "connected",
-    originName: "account",
-    originId: 4,
-    targetName: "interest",
-    targetId: 10,
-    edgeId: 29,
-  });
-  const removed = parseAutoParameters("Disconnected parameter account (4) from rate (7), edge: 33\nAdded 0 edges and removed 1 edges.");
-  assert.equal(removed.length, 1);
-  assert.deepEqual(removed[0], {
-    kind: "disconnected",
-    originName: "account",
-    originId: 4,
-    targetName: "rate",
-    targetId: 7,
-    edgeId: 33,
-  });
-});
-
-test("parseIssues parses the real validate failure output", () => {
-  const result = parseIssues(fixture("23-validate-broken.err"));
-  assert.equal(result.ok, false);
-  assert.equal(result.summary, "Simulation planning failed: 1 objects with errors");
-  assert.equal(result.issues.length, 2);
-  assert.deepEqual(result.issues[0], {
-    objectId: 22,
-    typeName: "Stock",
-    name: "broken",
-    severity: "error",
-    message: "Parameter 'nonexistent' is unknown or not connected",
-  });
-  assert.equal(result.issues[1].message, "Formula error: Unknown variable 'nonexistent'");
-});
-
-test("parseIssues accepts the real validate success output", () => {
-  const result = parseIssues(fixture("13-validate.err"));
-  assert.equal(result.ok, true);
-  assert.equal(result.issues.length, 0);
-});
-
-test("parseDesign normalizes the real export JSON to the current plane", () => {
-  const design = parseDesign(fixture("12-export.out"));
-  assert.equal(design.metamodel, "StockFlow");
-  // The export fixture contains one plane's worth of objects only.
-  assert.equal(design.nodes.length, 3);
-  assert.equal(design.edges.length, 3);
-  assert.deepEqual(
-    design.nodes.map((n) => `${n.id}:${n.name}`),
-    ["4:account", "7:rate", "10:interest"],
-  );
-  const flow = design.edges.find((e) => e.type === "Flow");
-  assert.ok(flow);
-  assert.deepEqual([flow.origin, flow.target], [10, 4]);
-});
-
-test("parseDesign keeps only current-plane snapshots (multi-history export)", () => {
-  const design = parseDesign(
+test("parseEnvelope accepts an ok result and requireOkContent returns its content", () => {
+  const envelope = parseEnvelope(
     JSON.stringify({
-      format_version: "0.2.0",
-      metamodel: "StockFlow",
-      snapshots: [
-        { object_id: 4, snapshot_id: 3, type: "Stock", topology: "node", attributes: { name: { value: "old", type: "string" } } },
-        { object_id: 4, snapshot_id: 24, type: "Stock", topology: "node", attributes: { name: { value: "new", type: "string" } } },
-      ],
-      planes: [{ id: 27, snapshots: [24] }],
-      system_references: [{ type: "plane", id: 27, name: "current_plane" }],
+      schema_version: 1,
+      status: "ok",
+      content: { kind: "edit_result", data: { object_id: "6", composite_version_id: "4" } },
+      issues: [],
     }),
   );
-  assert.equal(design.nodes.length, 1);
-  assert.equal(design.nodes[0].name, "new");
+  assert.equal(envelope.status, "ok");
+  assert.deepEqual(requireOkContent(envelope).data, { object_id: "6", composite_version_id: "4" });
+});
+
+test("parseEnvelope keeps a validation result with content under status error", () => {
+  const envelope = parseEnvelope(
+    JSON.stringify({
+      schema_version: 1,
+      status: "error",
+      content: { kind: "validation", data: { valid: false } },
+      issues: [{
+        identifier: "unknown_parameter",
+        severity: "error",
+        message: "Variable 'rate' is unknown or not connected",
+        object: { id: "14", type: "FlowRate", name: "growth" },
+        hints: ["Connect the parameter node 'rate'"],
+        related_object_ids: [],
+      }],
+    }),
+  );
+  assert.equal(envelope.status, "error");
+  assert.equal(envelope.content?.kind, "validation");
+  assert.equal(envelope.issues.length, 1);
+});
+
+test("requireOkContent turns a command error into PoieticCommandError", () => {
+  const envelope = parseEnvelope(JSON.stringify({
+    schema_version: 1,
+    status: "error",
+    issues: [{
+      identifier: "object_type.missing_trait_attribute",
+      severity: "error",
+      message: "Missing attribute 'name' required by trait 'Name'",
+      object: { id: "6", type: "Stock" },
+      hints: ["Consult the metamodel"],
+      related_object_ids: [],
+    }],
+    error: {
+      code: "metamodel_issues",
+      message: "Design does not conform to the metamodel",
+      hints: ["Review the design issues and correct the design."],
+    },
+  }));
+  assert.throws(
+    () => requireOkContent(envelope),
+    (err: unknown) =>
+      err instanceof PoieticCommandError &&
+      err.cliError?.code === "metamodel_issues" &&
+      err.issues.length === 1,
+  );
+});
+
+test("parseEnvelope rejects non-JSON and unknown schema versions", () => {
+  assert.throws(() => parseEnvelope("Error: Unknown option '--json'"), /did not return a structured JSON result/);
+  assert.throws(
+    () => parseEnvelope(JSON.stringify({ schema_version: 2, status: "ok", issues: [] })),
+    /Unsupported poietic command-result schema version 2/,
+  );
+});
+
+test("normalizeIssues maps the CLI issue shape to camelCase and keeps object references", () => {
+  const issues = normalizeIssues([{
+    identifier: "unknown_parameter",
+    severity: "warning",
+    message: "Variable 'x' is unknown",
+    object: { id: "4", type: "FlowRate", name: "growth" },
+    hints: ["wire it"],
+    related_object_ids: ["7"],
+  }]);
+  assert.deepEqual(issues, [{
+    identifier: "unknown_parameter",
+    severity: "warning",
+    message: "Variable 'x' is unknown",
+    object: { id: "4", type: "FlowRate", name: "growth" },
+    hints: ["wire it"],
+    relatedObjectIds: ["7"],
+  }]);
+});
+
+test("parseDesign normalizes extract content and design metadata", () => {
+  const info = parseDesignInfo({
+    composite_id: "2",
+    composite_version_id: "12",
+    main_composite_id: "2",
+    roots: { main: "2" },
+    undoable_points_count: 3,
+    redoable_points_count: 1,
+  });
+  const design = parseDesign(EXTRACT, info);
+  assert.equal(design.formatVersion, "0.3.0");
+  assert.equal(design.metamodel, "StockFlow");
+  assert.equal(design.compositeId, "2");
+  assert.equal(design.compositeVersionId, "12");
+  assert.deepEqual(design.roots, [{ name: "main", compositeId: "2" }]);
+  assert.equal(design.undoDepth, 3);
+  assert.equal(design.redoDepth, 1);
+  assert.deepEqual(design.nodes.map((node) => `${node.id}:${node.name}`), ["4:account", "7:growth"]);
+  assert.equal(design.edges.length, 1);
+  assert.deepEqual([design.edges[0].origin, design.edges[0].target], ["7", "4"]);
+  assert.deepEqual(design.nodes[0].attributes.position, [0, 0]);
+});
+
+test("parseDesign refuses an unsupported design content format", () => {
+  assert.throws(
+    () => parseDesign(JSON.stringify({ format_version: "0.4.0", objects: [] })),
+    /Unsupported design content format 0.4.0/,
+  );
 });
 
 test("resolveNode prefers IDs and refuses ambiguous names", () => {
-  const design = parseDesign(fixture("12-export.out"));
-  assert.equal(resolveNode(design, 7)?.name, "rate");
-  assert.equal(resolveNode(design, "rate")?.id, 7);
+  const design = parseDesign(EXTRACT);
+  assert.equal(resolveNode(design, "7")?.name, "growth");
+  assert.equal(resolveNode(design, "account")?.id, "4");
   assert.equal(resolveNode(design, "nope"), undefined);
-  assert.equal(resolveNode(design, "account")?.id, 4);
 });
 
 test("findEdge returns the newest matching edge", () => {
-  const design = parseDesign(
-    JSON.stringify({
-      format_version: "0.2.0",
-      metamodel: "StockFlow",
-      snapshots: [
-        { object_id: 13, snapshot_id: 12, type: "Flow", topology: "edge", attributes: {}, references: [10, 4] },
-        { object_id: 29, snapshot_id: 28, type: "Flow", topology: "edge", attributes: {}, references: [10, 4] },
-      ],
-    }),
-  );
-  assert.equal(findEdge(design, "Flow", 10, 4)?.id, 29);
-  assert.equal(findEdge(design, "Parameter", 10, 4), undefined);
+  const design = parseDesign(EXTRACT);
+  assert.equal(findEdge(design, "Flow", "7", "4")?.id, "10");
+  assert.equal(findEdge(design, "Parameter", "7", "4"), undefined);
 });
 
-test("parseRunCsv summarizes the real simulation output", () => {
-  const csv = fixture("15-run.out");
-  const run = parseRunCsv(csv);
-  assert.equal(run.rows.length, 11); // steps 0..10 (CLI default --steps 10)
-  assert.equal(run.columns[0], "simulation_step");
-  const account = run.summary.find((s) => s.variable === "account");
-  assert.ok(account);
-  assert.equal(account.initial, 100);
-  // 2% growth over 10 steps: 100 * 1.02^10 ~= 121.899.
-  const accountCol = run.columns.indexOf("account");
-  const last = run.rows[run.rows.length - 1][accountCol];
-  assert.ok(Math.abs(account.final - 121.899) < 0.01, `final: ${account.final}`);
-  assert.equal(account.final, last);
-  assert.ok(account.max >= account.final);
-  assert.ok(account.min <= account.initial);
+test("parseSimulationColumns summarizes inline structured columns", () => {
+  const parsed = parseSimulationColumns([
+    { name: "time", type: "double", values: [0, 1] },
+    { name: "account", type: "double", values: [100, 110] },
+  ]);
+  assert.deepEqual(parsed.columns, ["time", "account"]);
+  assert.deepEqual(parsed.rows, [[0, 100], [1, 110]]);
+  assert.deepEqual(parsed.summary, [{
+    variable: "account",
+    initial: 100,
+    final: 110,
+    min: 100,
+    max: 110,
+  }]);
 });
 
-test("parseRunCsv summarizes the v0.8 default output (no bookkeeping columns)", () => {
+test("parseRunCsv summarizes CSV output", () => {
   const csv = "time,rate,account,interest\n0.0,0.02,100,2.0\n1.0,0.02,102,2.04\n";
   const run = parseRunCsv(csv);
   assert.deepEqual(run.columns, ["time", "rate", "account", "interest"]);
-  const names = run.summary.map((s) => s.variable);
-  assert.deepEqual(names, ["rate", "account", "interest"]);
-  const account = run.summary.find((s) => s.variable === "account");
+  const account = run.summary.find((item) => item.variable === "account");
   assert.ok(account);
   assert.equal(account.initial, 100);
   assert.equal(account.final, 102);
@@ -178,4 +211,14 @@ test("sampleRows caps length and always includes first and last", () => {
   assert.equal(picked.length, 10);
   assert.equal(picked[0][0], 0);
   assert.equal(picked[9][0], 99);
+});
+
+test("parseVersionOutput reads release version lines and ignores usage errors", () => {
+  assert.equal(parseVersionOutput("0.12.0\n"), "0.12.0");
+  assert.equal(parseVersionOutput("0.8.1\n"), "0.8.1");
+  assert.equal(parseVersionOutput("0.9\n"), "0.9");
+  assert.equal(
+    parseVersionOutput("Error: Unknown option '--version'\nUsage: poietic <subcommand>\n"),
+    null,
+  );
 });

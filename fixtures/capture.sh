@@ -1,8 +1,8 @@
 #!/bin/sh
-# Phase 0 fixture capture: run the README bank-account session and record
-# exact stdout/stderr for every command into fixtures/raw/<nn>-<name>.{out,err}
+# Capture structured CLI output from a poietic-tool v0.12+ session.
+# Records exact stdout/stderr for selected commands into fixtures/raw/<nn>-<name>.{out,err}
 set -u
-POIETIC="$HOME/.swiftpm/bin/poietic"
+POIETIC="${POIETIC_BIN:-$HOME/.swiftpm/bin/poietic}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 RAW="$DIR/raw"
 WORK="$DIR/work"
@@ -23,24 +23,25 @@ cd "$WORK" || exit 1
 
 export POIETIC_DESIGN="$WORK/design.poietic"
 
-cap new            "$POIETIC" new
-cap file-type      sh -c 'if [ -d design.poietic ]; then echo BUNDLE; ls design.poietic; else echo FILE; ls -la design.poietic; fi'
-cap info-1         "$POIETIC" info
-cap add-stock      "$POIETIC" edit add Stock name=account formula=100
-cap add-aux        "$POIETIC" edit add Auxiliary name=rate formula=0.02
-cap add-flow       "$POIETIC" edit add FlowRate name=interest formula="account * rate"
-cap connect-flow   "$POIETIC" edit connect Flow interest account
-cap connect-param1 "$POIETIC" edit connect Parameter rate interest
-cap connect-param2 "$POIETIC" edit connect Parameter account interest
-cap info-2         "$POIETIC" info
-cap list-formulas  "$POIETIC" list formulas
-cap export         "$POIETIC" export -o -
-cap validate       "$POIETIC" validate
-cap set-attr       "$POIETIC" edit set account formula=250
-cap run            "$POIETIC" run -f csv -o -
-cap add-unwanted   "$POIETIC" edit add Stock name=unwanted formula=0
-cap undo           "$POIETIC" edit undo
-cap metamodel      "$POIETIC" metamodel -f markdown
-cap write-dot      "$POIETIC" write-dot -o - -l name
+cap new             "$POIETIC" new --json
+cap info            "$POIETIC" info --json
+cap add-stock       "$POIETIC" edit add Stock name=account formula=100 --json
+cap add-aux         "$POIETIC" edit add Auxiliary name=rate formula=0.02 --json
+cap add-flow        "$POIETIC" edit add FlowRate name=interest formula="account * rate" --json
+cap connect-flow    "$POIETIC" edit connect Flow interest account --json
+cap connect-param   "$POIETIC" edit connect Parameter rate interest --json
+cap auto-parameters "$POIETIC" edit auto-parameters --json
+cap validate        "$POIETIC" validate --json
+cap list-objects    "$POIETIC" list objects --json
+cap inspect         "$POIETIC" inspect account --json
+cap info-after      "$POIETIC" info --json
+cap extract         "$POIETIC" extract -o -
+cap run-inline      "$POIETIC" run --inline-result --final-time 10 --time-step 1 --solver rk4 --name-format display --json
+cap metamodel-stock "$POIETIC" metamodel Stock --json
+cap features        "$POIETIC" features --json
+cap write-dot       "$POIETIC" write-dot -o "$WORK/diagram.dot" -l name --json
+cap export-svg      "$POIETIC" export-svg -o "$WORK/diagram.svg" --json
+cap unknown-object  "$POIETIC" edit set nosuch formula=1 --json
+cap invalid-add     "$POIETIC" edit add Stock formula=1 --json
 
 echo "captured to $RAW"

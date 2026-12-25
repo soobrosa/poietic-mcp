@@ -16,12 +16,16 @@ direct-manipulates; both sides re-read.
 ```bash
 # 1. Build and install the poietic CLI (Swift 6.x, macOS 15+ or Linux)
 git clone https://github.com/OpenPoiesis/poietic-tool
-cd poietic-tool && git checkout v0.9 && ./install  # installs to ~/.swiftpm/bin/poietic
+cd poietic-tool && git checkout v0.12 && ./install  # installs to ~/.swiftpm/bin/poietic
 
 # 2. Build this server
 git clone https://github.com/soobrosa/poietic-mcp
 cd poietic-mcp && npm install && npm run build
 ```
+
+The server requires poietic-tool v0.12 or newer. It consumes the tool's
+structured command results (`schema_version` 1) and reads design content
+format `0.3.0` through `extract`; it does not support the old plane-era CLI.
 
 ## Configure
 
@@ -33,7 +37,7 @@ node <absolute-path-to>/poietic-mcp/dist/index.js
 
 with optional environment variables (see below). Environment:
 
-- `POIETIC_MCP_WORKSPACE` - allowlist root. Design paths and export outputs
+- `POIETIC_MCP_WORKSPACE` - allowlist root. Design paths and output paths
   must live inside it. Defaults to the server's working directory. Set it to
   a dedicated designs folder (e.g. `~/Documents/poietic-designs`) for a
   tight fence, or your home directory to work with designs anywhere.
@@ -159,37 +163,39 @@ the validate-then-run ordering - including two lessons learned the hard way:
 
 Session: `poietic_use_design` binds the current design (and snapshots a
 content-hash fingerprint as the session baseline); every other tool takes an
-optional `design` override.
+optional `design` override. Content tools that read or edit a composite also
+take an optional `composite` argument: a composite ID or composite version ID.
+The default is the current version of the main composite. IDs are strings.
 
 | Tool | Purpose |
 |---|---|
-| `poietic_metamodel(type?)` | Metamodel as markdown (cached). Schema discovery. |
-| `poietic_get_design()` | Normalized design JSON: `{nodes[], edges[], unstructured[]}`. |
-| `poietic_validate()` | `{ok, issues[]}` with per-object formula/parameter errors. |
-| `poietic_new_design({path, import?})` | Create an empty design; becomes current. |
-| `poietic_add_node({type, attributes})` | Create a node; returns `{objectId, planeId}`. |
-| `poietic_connect({type, origin, target, attributes?})` | Create an edge, optionally with v0.9 attributes; returns `{edgeId}`. |
-| `poietic_set_attributes({ref, attributes})` | Set attributes; one undo entry (single transaction on poietic-tool v0.8+). |
-| `poietic_unset_attributes({ref, attributes})` | Remove stored attribute values in one transaction (v0.9+). |
-| `poietic_remove({ref})` | Remove a node or edge (cascades edges). |
-| `poietic_auto_parameters()` | Wire required parameter edges, drop unused ones. |
-| `poietic_undo()` / `poietic_redo()` | One tool call = one transaction. |
-| `poietic_arrange({mode, refs?})` | `circle` layout or align modes. |
-| `poietic_run({...})` | Simulate with `startTime`, `finalTime`, `timeStep`, `euler`/`rk4`, and display/normalized names; summarize results or write full CSV. |
-| `poietic_export_svg({outputPath})` | SVG diagram export. |
-| `poietic_write_dot({outputPath?})` | Graphviz DOT (stdout if no path). |
-| `poietic_export_plane` / `poietic_import_plane` | Plane exchange between design files. |
+| `poietic_metamodel(type?)` | Structured metamodel JSON (cached). Schema discovery; pass a type for one object type. |
+| `poietic_inspect({ref, verbose?})` | Current structured inspect outline of one object (sections and text items). |
+| `poietic_get_design()` | Normalized selected composite JSON: `{formatVersion, metamodel, compositeId, compositeVersionId, nodes[], edges[], unstructured[], ...}`. |
+| `poietic_validate()` | `{ok, issues[]}` with structured issues (`identifier`, `severity`, `message`, `object?`, `hints[]`, `relatedObjectIds[]`). An invalid design is a normal result with `ok: false`. |
+| `poietic_new_design({path, import?})` | Create a design with an empty main composite; becomes current. |
+| `poietic_add_node({type, attributes})` | Create a node; returns `{objectId, compositeVersionId}`. |
+| `poietic_connect({type, origin, target, attributes?})` | Create an edge; returns `{edgeId, compositeVersionId}`. |
+| `poietic_set_attributes({ref, attributes})` | Set attributes in one transaction (one undo entry); returns `{objectId, compositeVersionId, attributes}`. |
+| `poietic_unset_attributes({ref, attributes})` | Remove stored attribute values in one transaction; returns `{objectId, compositeVersionId, removed}`. |
+| `poietic_remove({ref})` | Remove a node or edge (cascades edges); returns the removed and cascaded IDs. |
+| `poietic_auto_parameters()` | Wire required parameter edges, drop unused ones; returns counts (`added`, `removed`, `missingUnnamed`), not edge IDs. |
+| `poietic_undo()` / `poietic_redo()` | Move through history; returns the reached history head and main composite version. |
+| `poietic_arrange({mode, refs?})` | `circle` layout or align modes; returns `{count, compositeVersionId?}`. |
+| `poietic_run({...})` | Simulate with `startTime`, `finalTime`, `timeStep`, `euler`/`rk4`, and display/normalized names; summarize typed columns or write full CSV. |
+| `poietic_export_svg({outputPath})` | SVG diagram export; returns `{svgPath, format}`. |
+| `poietic_write_dot({outputPath?})` | Graphviz DOT (returned as text if no path); returns `{dotPath, format}` when written. |
+| `poietic_extract({outputPath})` | Extract a composite version as a content-only design document. |
+| `poietic_import({file, identity?, composite?})` | Import a design or extracted fragment into a composite version (identity default `auto`). |
 
-Resources: `poietic://metamodel`, `poietic://builtins` (formula operators,
-functions and variables; poietic-tool v0.8+), `poietic://design/current`,
-`poietic://design/current/diagram.svg`.
+Resources: `poietic://metamodel` (structured JSON), `poietic://features`
+(formula operators, functions and variables as structured JSON),
+`poietic://design/current`, `poietic://design/current/diagram.svg`.
 
-For a v0.9 `Simulation` settings object, use `start_time`, `time_step`, and
-`final_time` (replacing `initial_time`, `time_delta`, and `end_time`).
-`solver_type` accepts `euler` or the fixed `rk4` solver. `flow_scaling`
-accepts `outflow_first` or `inflow_first`; set it when competing flows may
-exceed available stock. The `steps` run option is deprecated, so prefer
-`finalTime`.
+The `Simulation` settings object uses `start_time`, `time_step`, and
+`final_time`. `solver_type` accepts `euler` or `rk4`. `flow_scaling` accepts
+`outflow_first` or `inflow_first`; set it when competing flows may exceed
+available stock. The `steps` run option is deprecated, so prefer `finalTime`.
 
 Prompt: `build_stock_and_flow_model` - encodes node roles, Flow vs Parameter
 edge semantics, formula syntax, and the validate-then-run ordering.
@@ -206,7 +212,9 @@ edge semantics, formula syntax, and the validate-then-run ordering.
   never merged.
 - **Path allowlist.** Designs and outputs must be inside
   `POIETIC_MCP_WORKSPACE`.
-- **Verbatim errors.** Non-zero CLI exits surface the CLI's stderr unchanged.
+- **Structured errors.** Command failures carry the CLI's error object and
+  design issues as structured data; process-level failures retain the CLI's
+  stderr.
 - **No silent nulls.** A create whose output cannot be parsed for the new
   object ID is a hard error.
 
@@ -214,10 +222,13 @@ edge semantics, formula syntax, and the validate-then-run ordering.
 
 ```bash
 npm run build        # tsc
-npm test             # parser fixtures + integration (needs the poietic binary)
+npm test             # unit + integration (needs the poietic binary)
 node src/test/smoke.mjs   # drives the built server over stdio
 node src/test/from-description.mjs   # builds a model from prose only
 ```
+
+Set `POIETIC_BIN` to the new poietic-tool binary when it is not the default
+`~/.swiftpm/bin/poietic`; the integration tests need v0.12 or newer.
 
 `fixtures/raw/` holds recorded stdout/stderr from the real CLI (see
 `fixtures/FINDINGS.md` for observed behavior and deviations from the docs);
@@ -250,8 +261,16 @@ rebuilt simulation reproduces the committed original variable by variable.
 - **Concurrent editing is detected, not merged.** The fingerprint guard
   refuses the write; re-read and re-apply.
 - **Multi-step agent edits are not atomic.** Each tool call is one
-  transaction; one `undo` reverses one call. (`poietic_set_attributes` with
-  several attributes is a single transaction on poietic-tool v0.8+; older
-  builds create one entry per attribute.)
+  transaction; one `undo` reverses one call.
+- **`poietic_auto_parameters` reports counts only.** The structured result
+  has `added`, `removed`, `missingUnnamed` and an optional
+  `compositeVersionId`; it does not list the individual edge IDs. Use
+  `poietic_get_design` to inspect the resulting edges.
+- **`poietic_inspect` returns the current outline shape.** It is readable
+  structured text, not typed attributes; `poietic_get_design` is the typed
+  read path.
+- **Typed design reads use the design content format.** `poietic_get_design`
+  parses the v0.3 document produced by `extract`; it checks
+  `format_version` and fails clearly if the content format changes.
 - **Duplicate object names resolve arbitrarily upstream**, so name-based
-  references are only safe when uniqueness is known. Prefer numeric IDs.
+  references are only safe when uniqueness is known. Prefer object IDs.

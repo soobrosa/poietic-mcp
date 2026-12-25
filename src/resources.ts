@@ -1,5 +1,5 @@
 /**
- * Resources: metamodel markdown, current design JSON, current diagram SVG.
+ * Resources: metamodel, features, current design and current diagram.
  */
 import os from "node:os";
 import path from "node:path";
@@ -8,7 +8,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import type { PoieticRunner } from "./poietic.js";
 import { PoieticError } from "./errors.js";
-import { parseDesign } from "./parse/design.js";
+import { requireOkContent } from "./parse/result.js";
+import { readDesign } from "./tools/reads.js";
 
 export function registerResources(server: McpServer, runner: PoieticRunner): void {
   server.registerResource(
@@ -16,38 +17,57 @@ export function registerResources(server: McpServer, runner: PoieticRunner): voi
     "poietic://metamodel",
     {
       title: "Poietic metamodel",
-      description: "Full metamodel description (markdown) for the current design.",
-      mimeType: "text/markdown",
+      description: "Full metamodel as structured JSON, including types, traits, attributes and edge rules.",
+      mimeType: "application/json",
     },
     async (_uri) => {
       const cached = runner.metamodel(undefined);
       if (cached) {
-        return { contents: [{ uri: "poietic://metamodel", mimeType: "text/markdown", text: cached }] };
+        return {
+          contents: [{
+            uri: "poietic://metamodel",
+            mimeType: "application/json",
+            text: JSON.stringify(cached, null, 2),
+          }],
+        };
       }
-      const markdown = await runner.runForStdout(["metamodel", "-f", "markdown"]);
-      runner.cacheMetamodel(undefined, markdown);
-      return { contents: [{ uri: "poietic://metamodel", mimeType: "text/markdown", text: markdown }] };
+      const envelope = await runner.runJson<unknown>(["metamodel"], { design: null });
+      const content = requireOkContent(envelope, "poietic metamodel");
+      runner.cacheMetamodel(undefined, content);
+      return {
+        contents: [{
+          uri: "poietic://metamodel",
+          mimeType: "application/json",
+          text: JSON.stringify(content, null, 2),
+        }],
+      };
     },
   );
 
   server.registerResource(
-    "poietic-builtins",
-    "poietic://builtins",
+    "poietic-features",
+    "poietic://features",
     {
-      title: "Poietic built-ins",
+      title: "Poietic features",
       description:
-        "Formula operators, built-in functions and built-in variables accepted by the CLI " +
-        "(poietic builtins; needs poietic-tool v0.8+). Cached per server run.",
-      mimeType: "text/plain",
+        "Expression operators, built-in functions and built-in simulation variables as structured JSON. " +
+        "Cached per server run.",
+      mimeType: "application/json",
     },
     async (_uri) => {
-      const cached = runner.builtinsCache;
+      const cached = runner.featuresCache;
       if (cached) {
-        return { contents: [{ uri: "poietic://builtins", mimeType: "text/plain", text: cached }] };
+        return {
+          contents: [{ uri: "poietic://features", mimeType: "application/json", text: cached }],
+        };
       }
-      const text = await runner.runForStdout(["builtins"]);
-      runner.builtinsCache = text;
-      return { contents: [{ uri: "poietic://builtins", mimeType: "text/plain", text }] };
+      const envelope = await runner.runJson<unknown>(["features"], { design: null });
+      const content = requireOkContent(envelope, "poietic features");
+      const text = JSON.stringify(content, null, 2);
+      runner.featuresCache = text;
+      return {
+        contents: [{ uri: "poietic://features", mimeType: "application/json", text }],
+      };
     },
   );
 
@@ -56,7 +76,7 @@ export function registerResources(server: McpServer, runner: PoieticRunner): voi
     "poietic://design/current",
     {
       title: "Current Poietic design",
-      description: "Normalized JSON of the current design: nodes, edges, unstructured objects.",
+      description: "Normalized JSON of the current design's main composite version: nodes, edges, unstructured objects.",
       mimeType: "application/json",
     },
     async (_uri) => {
@@ -64,12 +84,12 @@ export function registerResources(server: McpServer, runner: PoieticRunner): voi
       if (!designPath) {
         throw new PoieticError("No design selected. Call poietic_use_design first (or set POIETIC_DESIGN).");
       }
-      const json = await runner.runForStdout(["export", "-o", "-"], { design: designPath });
+      const design = await readDesign(runner, designPath, undefined);
       return {
         contents: [{
           uri: "poietic://design/current",
           mimeType: "application/json",
-          text: JSON.stringify(parseDesign(json), null, 2),
+          text: JSON.stringify(design, null, 2),
         }],
       };
     },
@@ -80,7 +100,7 @@ export function registerResources(server: McpServer, runner: PoieticRunner): voi
     "poietic://design/current/diagram.svg",
     {
       title: "Current design diagram",
-      description: "SVG diagram of the current plane.",
+      description: "SVG diagram of the current design's main composite version.",
       mimeType: "image/svg+xml",
     },
     async (_uri) => {
@@ -89,13 +109,11 @@ export function registerResources(server: McpServer, runner: PoieticRunner): voi
         throw new PoieticError("No design selected. Call poietic_use_design first (or set POIETIC_DESIGN).");
       }
       const tmp = path.join(os.tmpdir(), `poietic-mcp-${process.pid}.svg`);
-      const result = await runner.run(["export-svg", "-o", tmp], { design: designPath });
-      if (result.code !== 0) {
-        throw new PoieticError(result.stderr.trim() || "poietic export-svg failed", {
-          stderr: result.stderr,
-          exitCode: result.code,
-        });
-      }
+      const envelope = await runner.runJson<{ path: string; format: string }>(
+        ["export-svg", "-o", tmp],
+        { design: designPath },
+      );
+      requireOkContent(envelope, "poietic export-svg");
       const svg = await fs.readFile(tmp, "utf8");
       await fs.rm(tmp, { force: true });
       return {

@@ -1,6 +1,0 @@
-DESIGN ISSUES:
-[22] Stock (broken):
-    error: Parameter 'nonexistent' is unknown or not connected
-    error: Formula error: Unknown variable 'nonexistent'
-Error: Simulation planning failed: 1 objects with errors
-exit=1
